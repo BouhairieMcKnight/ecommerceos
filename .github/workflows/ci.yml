@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+# A new push to a pull request replaces the run that is still going.
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+env:
+  DOTNET_NOLOGO: true
+  DOTNET_CLI_TELEMETRY_OPTOUT: true
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - name: Build
+        run: dotnet build ECommerceOS.slnx
+      # The checkout tests start PostgreSQL and Kafka in Docker, which the runner provides.
+      # They also fail when a model was changed without adding a migration.
+      - name: Test
+        run: dotnet test ECommerceOS.slnx --no-build
+
+  cdk:
+    name: Check the AWS stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.0.x
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # Needs no AWS account, and does not build the service images.
+      - name: Synthesize
+        working-directory: deploy/cdk
+        run: npx --yes aws-cdk@2.1151.0 synth --quiet -c senderEmail=no-reply@example.com

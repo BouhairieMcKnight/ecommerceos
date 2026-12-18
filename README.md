@@ -231,7 +231,7 @@ Limits, exemptions and settings are in the [service defaults guide](ECommerceOS.
 
 ## Testing
 
-Run the checkout tests, which take an order through the catalog, order and payment services together. They need a PostgreSQL server: Docker by default, or your own through `CHECKOUT_TEST_POSTGRES` (a connection string; each test creates and drops its own databases):
+Run every test. The checkout tests take an order through the catalog, order and payment services together. They need a PostgreSQL server: Docker by default, or your own through `CHECKOUT_TEST_POSTGRES` (a connection string; each test creates and drops its own databases):
 
 ```bash
 dotnet test ECommerceOS.slnx
@@ -244,6 +244,21 @@ dotnet test ECommerceOS.CatalogService/ECommerceOS.CatalogService.slnx
 dotnet test ECommerceOS.OrderService/ECommerceOS.OrderService.slnx
 dotnet test ECommerceOS.PaymentService/ECommerceOS.PaymentService.slnx
 ```
+
+## Database migrations
+
+Each service owns its schema through EF Core migrations, applied when it starts. After changing a model, add a migration (needs `dotnet tool install --global dotnet-ef`) and read the generated code before committing it:
+
+```bash
+project=ECommerceOS.OrderService/ECommerceOS.OrderService.Infrastructure
+dotnet ef migrations add DescribeTheChange --project $project --startup-project $project
+```
+
+Use the same command for the catalog and payment services with their own `*.Infrastructure` project. A test fails when a model has changes without a migration. In Development the databases are recreated at every start unless `Database:ResetOnStartup` is `false`.
+
+## Continuous integration
+
+`.github/workflows/ci.yml` builds the solution, runs all tests and synthesizes the AWS stack for every pull request and every push to `main`.
 
 ## Deploying to AWS
 

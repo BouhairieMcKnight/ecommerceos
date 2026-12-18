@@ -8,6 +8,8 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 ARG PROJECT
 WORKDIR /src
 COPY . .
+# Works around a protoc crash on ARM64; see the script.
+ENV PROTOBUF_PROTOC=/src/deploy/docker/protoc
 RUN dotnet publish "$PROJECT" -c Release -o /app/publish /p:UseAppHost=false
 
 FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS final

@@ -25,7 +25,7 @@ public static class ConsumerRetry
         Configure(configurator, services, waitForDatabase: true);
 
     /// <summary>
-    /// Lets a message that waits for the database go when its consumer stops (shutdown, or Kafka's poll limit).
+    /// Lets a message that waits for the database or the Schema Registry go when its consumer stops (shutdown, or Kafka's poll limit).
     /// It is not committed, so Kafka delivers it again. Must stay below the host's 30 second shutdown timeout.
     /// </summary>
     public static void ReleaseWaitingMessagesOnStop(this IServiceCollection services) =>
@@ -48,7 +48,7 @@ public static class ConsumerRetry
                     TimeSpan.FromSeconds(options.IntervalDeltaSeconds));
 
                 return waitForDatabase
-                    ? new WaitForDatabaseRetryPolicy(limited, TimeSpan.FromSeconds(options.DatabaseOutageMaxIntervalSeconds))
+                    ? new WaitForDatabaseRetryPolicy(limited, TimeSpan.FromSeconds(options.OutageMaxIntervalSeconds))
                     : limited;
             });
 
@@ -105,6 +105,13 @@ public sealed class WaitForDatabaseRetryPolicy(ExponentialRetryPolicy limited, T
         return false;
     }
 
+    /// <summary>1 second, doubling up to the maximum, with some spread.</summary>
+    internal static TimeSpan OutageDelay(int attempt, TimeSpan maxInterval)
+    {
+        var seconds = Math.Min(Math.Pow(2, Math.Min(attempt - 1, 30)), maxInterval.TotalSeconds);
+        return TimeSpan.FromSeconds(seconds * (0.75 + Random.Shared.NextDouble() * 0.5));
+    }
+
     private TimeSpan Delay(int failures, int outages, bool isOutage)
     {
         if (!isOutage)
@@ -112,8 +119,7 @@ public sealed class WaitForDatabaseRetryPolicy(ExponentialRetryPolicy limited, T
             return limited.GetRetryInterval(failures - 1);
         }
 
-        var seconds = Math.Min(Math.Pow(2, Math.Min(outages - 1, 30)), maxInterval.TotalSeconds);
-        return TimeSpan.FromSeconds(seconds * (0.75 + Random.Shared.NextDouble() * 0.5));
+        return OutageDelay(outages, maxInterval);
     }
 
     private sealed class PolicyContext<T>(WaitForDatabaseRetryPolicy policy, T context)

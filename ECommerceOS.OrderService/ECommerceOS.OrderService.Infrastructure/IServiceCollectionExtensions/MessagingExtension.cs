@@ -1,9 +1,5 @@
 using ECommerceOS.Shared.Resilience;
-using Confluent.Kafka.SyncOverAsync;
-using Confluent.SchemaRegistry;
-using Confluent.SchemaRegistry.Serdes;
 using ECommerceOS.OrderService.Infrastructure.Consumers;
-using ECommerceOS.OrderService.Infrastructure.Middleware;
 using ECommerceOS.OrderService.Infrastructure.StateMachines;
 using ECommerceOS.Shared.Contracts.Messaging.Catalog;
 using ECommerceOS.Shared.Contracts.Messaging.Payment;
@@ -44,11 +40,7 @@ public static class MessagingExtension
                         endpoint.UseInMemoryOutbox(context);
                         endpoint.AutoOffsetReset = AutoOffsetReset.Earliest;
                         
-                        var schemaRegistryClient = context.GetRequiredService<ISchemaRegistryClient>();
-                        endpoint.SetValueDeserializer(new AvroDeserializer<PaymentEvent>(schemaRegistryClient)
-                            .AsSyncOverAsync());
-                        
-                        endpoint.UseAvroUnionMessageTypeFilter<PaymentEvent>(m => m.IntegrationEvent);
+                        endpoint.UseAvroEnvelope(context, m => m.IntegrationEvent);
                         endpoint.ConfigureSaga<OrderState>(context);
                     });
 
@@ -58,11 +50,7 @@ public static class MessagingExtension
                         endpoint.UseInMemoryOutbox(context);
                         endpoint.AutoOffsetReset = AutoOffsetReset.Earliest;
                         
-                        var schemaRegistryClient = context.GetRequiredService<ISchemaRegistryClient>();
-                        endpoint.SetValueDeserializer(new AvroDeserializer<CatalogEvent>(schemaRegistryClient)
-                            .AsSyncOverAsync());
-                        
-                        endpoint.UseAvroUnionMessageTypeFilter<CatalogEvent>(m => m.IntegrationEvent);
+                        endpoint.UseAvroEnvelope(context, m => m.IntegrationEvent);
                         endpoint.ConfigureSaga<OrderState>(context);
                     });
                 });

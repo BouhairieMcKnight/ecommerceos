@@ -1,10 +1,13 @@
 <Solution>
   <Project Path="ECommerceOS.AppHost/ECommerceOS.AppHost.csproj" />
+  <Project Path="ECommerceOS.CatalogService/ECommerceOS.CatalogService.Domain.Tests/ECommerceOS.CatalogService.Domain.Tests.csproj" />
   <Project Path="ECommerceOS.CatalogService/ECommerceOS.CatalogService.WebApi/ECommerceOS.CatalogService.WebApi.csproj" />
   <Project Path="ECommerceOS.Checkout.Tests/ECommerceOS.Checkout.Tests.csproj" />
   <Project Path="ECommerceOS.Frontend/ECommerceOS.Frontend.csproj" />
   <Project Path="ECommerceOS.OcelotApi/ECommerceOS.OcelotApi.csproj" />
+  <Project Path="ECommerceOS.OrderService/ECommerceOS.OrderService.Domain.Tests/ECommerceOS.OrderService.Domain.Tests.csproj" />
   <Project Path="ECommerceOS.OrderService/ECommerceOS.OrderService.WebApi/ECommerceOS.OrderService.WebApi.csproj" />
+  <Project Path="ECommerceOS.PaymentService/ECommerceOS.PaymentService.Domain.Tests/ECommerceOS.PaymentService.Domain.Tests.csproj" />
   <Project Path="ECommerceOS.PaymentService/ECommerceOS.PaymentService.WebApi/ECommerceOS.PaymentService.WebApi.csproj" />
   <Project Path="ECommerceOS.ServiceDefaults/ECommerceOS.ServiceDefaults.csproj" />
   <Project Path="ECommerceOS.Shared/ECommerceOS.Shared.csproj" />

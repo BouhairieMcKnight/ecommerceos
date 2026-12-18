@@ -1,4 +1,6 @@
 *.json
+# The gateway does not start without its routes.
+!ECommerceOS.OcelotApi/ocelot.json
 **/.DS_Store
 obj/**
 **/*.http

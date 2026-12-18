@@ -1,9 +1,5 @@
 using ECommerceOS.Shared.Resilience;
-using Confluent.Kafka.SyncOverAsync;
-using Confluent.SchemaRegistry;
-using Confluent.SchemaRegistry.Serdes;
 using ECommerceOS.PaymentService.Infrastructure.Consumers;
-using ECommerceOS.PaymentService.Infrastructure.Messaging.Middleware;
 using ECommerceOS.PaymentService.Infrastructure.StateMachines;
 using ECommerceOS.Shared.Contracts.Messaging.Catalog;
 using ECommerceOS.Shared.Contracts.Messaging.Order;
@@ -44,11 +40,7 @@ public static class AddMessagingExtension
                         endpoint.UseInMemoryOutbox(context);
                         endpoint.AutoOffsetReset = AutoOffsetReset.Earliest;
                         
-                        var schemaRegistryClient = context.GetRequiredService<ISchemaRegistryClient>();
-                        endpoint.SetValueDeserializer(new AvroDeserializer<OrderEvent>(schemaRegistryClient)
-                            .AsSyncOverAsync());
-                        
-                        endpoint.UseAvroUnionMessageTypeFilter<OrderEvent>(m => m.IntegrationEvent!);
+                        endpoint.UseAvroEnvelope(context, m => m.IntegrationEvent);
                         
                         endpoint.ConfigureSaga<CheckoutState>(context);
                     });
@@ -59,11 +51,7 @@ public static class AddMessagingExtension
                         endpoint.UseInMemoryOutbox(context);
                         endpoint.AutoOffsetReset = AutoOffsetReset.Earliest;
                         
-                        var schemaRegistryClient = context.GetRequiredService<ISchemaRegistryClient>();
-                        endpoint.SetValueDeserializer(new AvroDeserializer<CatalogEvent>(schemaRegistryClient)
-                            .AsSyncOverAsync());
-                        
-                        endpoint.UseAvroUnionMessageTypeFilter<CatalogEvent>(m => m.IntegrationEvent!);
+                        endpoint.UseAvroEnvelope(context, m => m.IntegrationEvent);
                         
                         endpoint.ConfigureSaga<CheckoutState>(context);
                     });

@@ -7,6 +7,7 @@ using Confluent.SchemaRegistry;
 using Confluent.SchemaRegistry.Serdes;
 using DotNet.Testcontainers.Builders;
 using DotNet.Testcontainers.Containers;
+using DotNet.Testcontainers.Networks;
 using ECommerceOS.CatalogService.Application.Common.Interfaces;
 using ECommerceOS.CatalogService.Domain.Products;
 using ECommerceOS.CatalogService.Infrastructure.Inventory;
@@ -26,7 +27,7 @@ using Npgsql;
 
 namespace ECommerceOS.Checkout.Tests;
 
-/// <summary>Kafka messages wait for an unreachable database instead of being skipped. Uses a real broker, which needs Docker.</summary>
+/// <summary>Kafka messages wait for an unreachable database or Schema Registry instead of being skipped. Uses a real broker, which needs Docker.</summary>
 public sealed class DatabaseOutageTests(PostgresFixture postgres, KafkaFixture kafka)
     : IClassFixture<PostgresFixture>, IClassFixture<KafkaFixture>, IAsyncLifetime
 {
@@ -59,19 +60,7 @@ public sealed class DatabaseOutageTests(PostgresFixture postgres, KafkaFixture k
     [Fact]
     public async Task CancelledOrders_AreRestockedAfterAnOutageAndARestart()
     {
-        var product = Product.Create(new UserId(Guid.NewGuid()), Money.Create("usd", 1500m)!,
-            Sku.Create("SKU000000000001")!, "Lamp", "A lamp", 10).Value!;
-        var orders = Enumerable.Range(0, 3).Select(_ => new OrderId(Guid.NewGuid())).ToArray();
-        await using (var db = Direct())
-        {
-            db.Products.Add(product);
-            await db.SaveChangesAsync();
-            foreach (var order in orders)
-            {
-                Assert.True((await new InventoryReservations(db)
-                    .ReserveAsync(order, new Dictionary<ProductId, int> { [product.Id] = 2 })).IsSuccess);
-            }
-        }
+        var (product, orders) = await AddOrdersAsync(3);
 
         // An outage that lasts longer than the retry limit.
         using (var first = await StartCatalogAsync())
@@ -97,6 +86,57 @@ public sealed class DatabaseOutageTests(PostgresFixture postgres, KafkaFixture k
         using var second = await StartCatalogAsync();
         await Eventually(async () => await StockAsync(product.Id) == 10, "the third order to be restocked after the restart");
         await second.StopAsync();
+    }
+
+    [Fact]
+    public async Task SchemaRegistryOutage_LosesNothing()
+    {
+        var (product, orders) = await AddOrdersAsync(2);
+        var address = new Uri(await kafka.StartSchemaRegistryAsync());
+        var registry = new CuttableConnection(address.Host, address.Port);
+        using var direct = new CachedSchemaRegistryClient(new SchemaRegistryConfig { Url = address.ToString() });
+        // A new client for every start of the service: schemas it already knows would hide the outage.
+        ISchemaRegistryClient Client() => new CachedSchemaRegistryClient(
+            new SchemaRegistryConfig { Url = $"http://127.0.0.1:{registry.Port}", RequestTimeoutMs = 5000 });
+        Task WaitingAsync(int attempts) => Eventually(
+            () => Task.FromResult(_log.Count(line => line.Contains("Schema Registry is unreachable")) >= attempts), "the message to wait");
+
+        registry.Cut();
+        using (var first = await StartCatalogAsync(Client()))
+        {
+            await PublishCancelledAsync(orders[0], direct);
+            await PublishCancelledAsync(orders[1], direct);
+            await WaitingAsync(4);
+            await first.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
+        }
+
+        _log.Clear();
+        using var second = await StartCatalogAsync(Client());
+        await WaitingAsync(4);
+        Assert.Equal(6, await StockAsync(product.Id));
+        Assert.DoesNotContain(_log, line => line.Contains("R-FAULT"));
+
+        registry.Restore();
+        await Eventually(async () => await StockAsync(product.Id) == 10, "both orders to be restocked");
+        await second.StopAsync();
+        registry.Cut();
+    }
+
+    private async Task<(Product Product, OrderId[] Orders)> AddOrdersAsync(int count)
+    {
+        var product = Product.Create(new UserId(Guid.NewGuid()), Money.Create("usd", 1500m)!,
+            Sku.Create("SKU000000000001")!, "Lamp", "A lamp", 10).Value!;
+        var orders = Enumerable.Range(0, count).Select(_ => new OrderId(Guid.NewGuid())).ToArray();
+        await using var db = Direct();
+        db.Products.Add(product);
+        await db.SaveChangesAsync();
+        foreach (var order in orders)
+        {
+            Assert.True((await new InventoryReservations(db)
+                .ReserveAsync(order, new Dictionary<ProductId, int> { [product.Id] = 2 })).IsSuccess);
+        }
+
+        return (product, orders);
     }
 
     [Fact]
@@ -164,12 +204,12 @@ public sealed class DatabaseOutageTests(PostgresFixture postgres, KafkaFixture k
     }
 
     /// <summary>The catalog's own messaging set-up, on a database connection that can be cut.</summary>
-    private async Task<IHost> StartCatalogAsync()
+    private async Task<IHost> StartCatalogAsync(ISchemaRegistryClient? schemas = null)
     {
         await kafka.CreateTopicAsync("order-event");
         return await StartAsync(services =>
         {
-            services.AddSingleton(_schemas);
+            services.AddSingleton(schemas ?? _schemas);
             services.AddScoped<IInventoryReservations, InventoryReservations>();
             services.AddMessaging();
         });
@@ -184,7 +224,7 @@ public sealed class DatabaseOutageTests(PostgresFixture postgres, KafkaFixture k
         {
             retry.RetryLimit = 2;
             retry.MinIntervalSeconds = retry.IntervalDeltaSeconds = 0.05;
-            retry.DatabaseOutageMaxIntervalSeconds = 0.3;
+            retry.OutageMaxIntervalSeconds = 0.3;
         });
         // As in the services, where EF Core's own retries wrap the driver's exception.
         builder.Services.AddDbContext<CatalogDbContext>(db => db.UseNpgsql(_connection,
@@ -200,10 +240,10 @@ public sealed class DatabaseOutageTests(PostgresFixture postgres, KafkaFixture k
         return host;
     }
 
-    private async Task PublishCancelledAsync(OrderId order)
+    private async Task PublishCancelledAsync(OrderId order, ISchemaRegistryClient? schemas = null)
     {
         using var producer = new ProducerBuilder<string, OrderEvent>(new ProducerConfig { BootstrapServers = kafka.Address })
-            .SetValueSerializer(new AvroSerializer<OrderEvent>(_schemas, new AvroSerializerConfig
+            .SetValueSerializer(new AvroSerializer<OrderEvent>(schemas ?? _schemas, new AvroSerializerConfig
             {
                 AutoRegisterSchemas = true, SubjectNameStrategy = SubjectNameStrategy.Record
             }))
@@ -306,7 +346,9 @@ public sealed class WaitForDatabaseRetryPolicyTests
 /// <summary>A Kafka broker in a container.</summary>
 public sealed class KafkaFixture : IAsyncLifetime
 {
+    private readonly INetwork _network = new NetworkBuilder().Build();
     private IContainer _container = null!;
+    private IContainer? _schemaRegistry;
 
     public string Address { get; private set; } = "";
 
@@ -322,9 +364,11 @@ public sealed class KafkaFixture : IAsyncLifetime
         _container = new ContainerBuilder()
             .WithImage("confluentinc/confluent-local:8.1.1")
             .WithPortBinding(port, 9092)
-            .WithEnvironment("KAFKA_LISTENERS", "PLAINTEXT://localhost:29092,CONTROLLER://localhost:29093,PLAINTEXT_HOST://0.0.0.0:9092")
-            .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT")
-            .WithEnvironment("KAFKA_ADVERTISED_LISTENERS", $"PLAINTEXT://localhost:29092,PLAINTEXT_HOST://{Address}")
+            .WithNetwork(_network)
+            .WithNetworkAliases("kafka")
+            .WithEnvironment("KAFKA_LISTENERS", "PLAINTEXT://localhost:29092,CONTROLLER://localhost:29093,PLAINTEXT_HOST://0.0.0.0:9092,PLAINTEXT_INTERNAL://0.0.0.0:9093")
+            .WithEnvironment("KAFKA_LISTENER_SECURITY_PROTOCOL_MAP", "CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT,PLAINTEXT_INTERNAL:PLAINTEXT")
+            .WithEnvironment("KAFKA_ADVERTISED_LISTENERS", $"PLAINTEXT://localhost:29092,PLAINTEXT_HOST://{Address},PLAINTEXT_INTERNAL://kafka:9093")
             .Build();
         await _container.StartAsync();
 
@@ -360,7 +404,27 @@ public sealed class KafkaFixture : IAsyncLifetime
         return (await admin.DescribeConsumerGroupsAsync([group])).ConsumerGroupDescriptions.Single().Members.Count;
     }
 
-    public async Task DisposeAsync() => await _container.DisposeAsync();
+    public async Task<string> StartSchemaRegistryAsync()
+    {
+        _schemaRegistry = new ContainerBuilder()
+            .WithImage("confluentinc/cp-schema-registry:7.7.8")
+            .WithPortBinding(8081, true)
+            .WithNetwork(_network)
+            .WithEnvironment("SCHEMA_REGISTRY_HOST_NAME", "schema-registry")
+            .WithEnvironment("SCHEMA_REGISTRY_LISTENERS", "http://0.0.0.0:8081")
+            .WithEnvironment("SCHEMA_REGISTRY_KAFKASTORE_BOOTSTRAP_SERVERS", "PLAINTEXT://kafka:9093")
+            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(request => request.ForPort(8081).ForPath("/subjects")))
+            .Build();
+        await _schemaRegistry.StartAsync(new CancellationTokenSource(TimeSpan.FromMinutes(2)).Token);
+        return $"http://127.0.0.1:{_schemaRegistry.GetMappedPublicPort(8081)}";
+    }
+
+    public async Task DisposeAsync()
+    {
+        if (_schemaRegistry is not null) await _schemaRegistry.DisposeAsync();
+        await _container.DisposeAsync();
+        await _network.DisposeAsync();
+    }
 
     private IAdminClient Admin() => new AdminClientBuilder(new AdminClientConfig { BootstrapServers = Address })
         .SetLogHandler((_, _) => { }).SetErrorHandler((_, _) => { }).Build();

@@ -67,6 +67,7 @@ var paymentService = builder.AddProject<Projects.ECommerceOS_PaymentService_WebA
     .WithCognito(cognito)
     .WithHttpEndpoint()
     .WithReference(paymentDb)
+    .WaitFor(paymentDb)
     .WithReference(schemaRegistry)
     .WaitFor(schemaRegistry)
     .WithReference(cache)

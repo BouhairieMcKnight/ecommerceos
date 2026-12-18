@@ -9,6 +9,7 @@
     <ItemGroup>
       <PackageReference Include="Apache.Avro" Version="1.12.1" />
       <PackageReference Include="AvroSchemaGenerator" Version="2.10.0" />
+      <PackageReference Include="Confluent.SchemaRegistry.Serdes.Avro" Version="2.14.0" />
       <PackageReference Include="FluentValidation" Version="12.1.1" />
       <PackageReference Include="FluentValidation.DependencyInjectionExtensions" Version="12.1.1" />
       <PackageReference Include="Google.Protobuf" Version="3.34.1" />
@@ -23,8 +24,10 @@
       <PackageReference Include="MediatR" Version="14.1.0" />
       <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.6" />
       <PackageReference Include="Microsoft.EntityFrameworkCore" Version="10.0.6" />
+      <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.6" />
       <PackageReference Include="Microsoft.Extensions.Http.Resilience" Version="10.1.0" />
       <PackageReference Include="PublicTransit" Version="8.5.2" />
+      <PackageReference Include="PublicTransit.Kafka" Version="8.5.2" />
     </ItemGroup>
 
     <ItemGroup>

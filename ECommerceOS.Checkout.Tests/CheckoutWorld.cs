@@ -79,9 +79,9 @@ public sealed class CheckoutWorld : IAsyncDisposable
         (_catalogDb, _ordersDb, _paymentsDb) = (Database("catalog"), Database("orders"), Database("payments"));
         BuildServices();
 
-        await InScope<CatalogDbContext>(Catalog, db => db.Database.EnsureCreatedAsync());
-        await InScope<OrderDbContext>(Orders, db => db.Database.EnsureCreatedAsync());
-        await InScope<PaymentDbContext>(Payments, db => db.Database.EnsureCreatedAsync());
+        await InScope<CatalogDbContext>(Catalog, db => db.Database.MigrateAsync());
+        await InScope<OrderDbContext>(Orders, db => db.Database.MigrateAsync());
+        await InScope<PaymentDbContext>(Payments, db => db.Database.MigrateAsync());
 
         await RunAsync();
     }

@@ -1,5 +1,6 @@
 using ECommerceOS.OrderService.Infrastructure.Persistence.Data.Configurations;
 using ECommerceOS.Shared.Contracts.Messaging;
+using ECommerceOS.Shared.Persistence;
 using Microsoft.EntityFrameworkCore;
 
 namespace ECommerceOS.OrderService.Infrastructure.Persistence;
@@ -18,31 +19,25 @@ internal sealed class MigrationService(
         using var scope = serviceProvider.CreateScope();
         var context = scope.ServiceProvider.GetRequiredService<OrderDbContext>();
 
-        try
+        // Recreating the schema is a local-development convenience only: outside Development
+        // this would wipe production data on every container restart.
+        if (ResetOnStartup)
         {
-            // Recreating the schema is a local-development convenience only: outside Development
-            // this would wipe production data on every container restart.
-            if (ResetOnStartup)
-            {
-                context.Database.EnsureDeleted();
-            }
-
-            context.Database.EnsureCreated();
-            // EnsureCreated leaves existing tables alone, so add columns introduced since the table was created.
-            var nextAttemptColumn = context.Model.FindEntityType(typeof(OutboxMessage))!
-                .FindProperty(nameof(OutboxMessage.NextAttemptAt))!.GetColumnType();
-            await context.Database.ExecuteSqlRawAsync(OutboxRetryPolicy.EnsureColumnSql(nextAttemptColumn), cancellationToken);
-            await context.Database.ExecuteSqlRawAsync(OrderStateConfiguration.EnsureTableSql, cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            logger.LogError(ex, "error occured during migration");
+            await context.Database.EnsureDeletedAsync(cancellationToken);
         }
 
-        await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        // A failure stops the service from starting: it must not run on a schema it does not match.
+        await DatabaseMigrator.MigrateAsync(context, UpgradeSql, cancellationToken);
 
         logger.LogInformation("Database migrations applied.");
     }
+
+    /// <summary>Brings databases created before migrations were introduced up to the first migration.</summary>
+    internal static readonly string[] UpgradeSql =
+    [
+        OutboxRetryPolicy.EnsureColumnSql("timestamp with time zone"),
+        OrderStateConfiguration.EnsureTableSql
+    ];
 
     private bool ResetOnStartup =>
         environment.IsDevelopment() && configuration.GetValue("Database:ResetOnStartup", true);

@@ -46,4 +46,8 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="ECommerceOS.Checkout.Tests" />
+  </ItemGroup>
+
 </Project>

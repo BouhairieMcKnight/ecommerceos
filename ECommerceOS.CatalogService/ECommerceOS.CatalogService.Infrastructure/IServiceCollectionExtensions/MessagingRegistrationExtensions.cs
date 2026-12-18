@@ -1,9 +1,5 @@
 using ECommerceOS.CatalogService.Infrastructure.Consumers;
 using ECommerceOS.Shared.Resilience;
-using Confluent.Kafka.SyncOverAsync;
-using Confluent.SchemaRegistry;
-using Confluent.SchemaRegistry.Serdes;
-using ECommerceOS.CatalogService.Infrastructure.Messaging.Middleware;
 using ECommerceOS.Shared.Contracts.Messaging.Order;
 using MassTransit;
 
@@ -51,11 +47,7 @@ public static class MessagingRegistrationExtensions
                         endpoint.ConcurrentConsumerLimit = 2;
                         endpoint.ConcurrentDeliveryLimit = 1;
 
-                        var schemaRegistryClient = context.GetRequiredService<ISchemaRegistryClient>();
-                        endpoint.SetValueDeserializer(new AvroDeserializer<OrderEvent>(schemaRegistryClient)
-                            .AsSyncOverAsync());
-                        
-                        endpoint.UseAvroUnionMessageTypeFilter<OrderEvent>(m => m.IntegrationEvent!);
+                        endpoint.UseAvroEnvelope(context, m => m.IntegrationEvent);
                         endpoint.ConfigureConsumer<OrderOutcomeConsumer>(context);
                     });
                 });

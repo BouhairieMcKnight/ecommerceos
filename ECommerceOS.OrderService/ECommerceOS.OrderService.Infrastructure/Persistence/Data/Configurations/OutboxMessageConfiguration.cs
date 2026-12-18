@@ -14,8 +14,9 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
         builder.Property(x => x.IntegrationEvent).HasColumnName("integration_event").IsRequired();
         builder.Property(x => x.Attempts).HasColumnName("attempts");
         builder.Property(x => x.Error).HasColumnName("error");
-        builder.Property(x => x.ProcessedOn).HasColumnName("processed_on");
-        builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
-        builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
+        // Explicit types: the default for DateTime depends on a process-wide Npgsql switch.
+        builder.Property(x => x.ProcessedOn).HasColumnName("processed_on").HasColumnType("timestamp with time zone");
+        builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at").HasColumnType("timestamp with time zone");
+        builder.Property(x => x.CreatedAt).HasColumnName("created_at").HasColumnType("timestamp with time zone").IsRequired();
     }
 }

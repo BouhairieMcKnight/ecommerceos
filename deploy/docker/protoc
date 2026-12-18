@@ -1,0 +1,21 @@
+#!/bin/sh
+# MSBuild passes protoc its arguments in a response file (@file), and the protoc in Grpc.Tools crashes
+# on ARM64 Linux when it reads one. This passes the arguments directly. The Dockerfile selects it
+# through PROTOBUF_PROTOC.
+set -e
+case "$(uname -m)" in
+  aarch64|arm64) arch=linux_arm64 ;;
+  *) arch=linux_x64 ;;
+esac
+real=$(ls -d "${NUGET_PACKAGES:-$HOME/.nuget/packages}"/grpc.tools/*/tools/$arch/protoc | sort -V | tail -n 1)
+
+case "$1" in
+  @*)
+    file=${1#@}
+    set --
+    while IFS= read -r arg || [ -n "$arg" ]; do
+      if [ -n "$arg" ]; then set -- "$@" "$arg"; fi
+    done < "$file"
+    ;;
+esac
+exec "$real" "$@"
