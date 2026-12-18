@@ -24,12 +24,13 @@ The service also publishes order integration events and calls the catalog reserv
 ## Infrastructure dependencies
 
 - PostgreSQL database: `orderdb`
+- PostgreSQL table `order_sagas`: the progress of every checkout. `CheckoutRecoveryJob` continues the ones that a restart interrupted
 - Kafka producer for `order-event`
 - Schema Registry for Avro serialization
 - Redis for distributed cache and backplane support
 - Quartz for scheduled outbox publishing
 - gRPC client to `CatalogService` inventory reservation
-- SMTP configuration for outbound email paths
+- Amazon Cognito access tokens for authentication
 
 ## Configuration
 
@@ -41,7 +42,7 @@ Key sections:
 - `ConnectionStrings:kafka`
 - `ConnectionStrings:schemaRegistry`
 - `ConnectionStrings:cache`
-- `SmtpClientOptions`
+- `Cognito`: `Authority`, `ClientId`
 
 ## Run locally
 

@@ -1,14 +1,14 @@
 # ECommerceOS.AppHost
 
-`ECommerceOS.AppHost` is the local orchestration entrypoint for the distributed system. It provisions infrastructure, starts every service, configures service discovery, and exposes the YARP gateway used during local development.
+`ECommerceOS.AppHost` is the local orchestration entrypoint for the distributed system. It provisions infrastructure, starts every service, configures service discovery, and exposes the Ocelot gateway used during local development.
 
 ## Responsibilities
 
-- Starts the four service hosts: auth, catalog, order, and payment
+- Starts the three service hosts: catalog, order, and payment
 - Provisions PostgreSQL databases for each bounded context
-- Provisions Redis, Kafka, Kafka UI, Schema Registry, and Azure Storage emulator
+- Provisions Redis, Kafka, Kafka UI, Schema Registry, LocalStack (S3), and a Cognito emulator
 - Creates the integration-event topics used by the services
-- Exposes a single YARP gateway endpoint over the service mesh
+- Exposes a single Ocelot gateway endpoint over the service mesh
 
 ## Provisioned resources
 
@@ -16,12 +16,12 @@
 - Kafka broker plus Kafka UI
 - Schema Registry
 - PostgreSQL server with:
-  - `identitydb`
   - `catalogdb`
   - `orderdb`
   - `paymentdb`
 - PgAdmin on host port `5050`
-- Azure Storage emulator plus blob container connection named `blobs`
+- LocalStack (`localstack/localstack:4.9`, S3 only) on `http://localhost:4566`. The catalog service gets an `ecommerceos-catalog-images` bucket through `Storage__S3__*` settings and the LocalStack test credentials.
+- Cognito emulator (`cognito`) on `http://localhost:9229`, with a fixed user pool and app client defined in `CognitoEmulator.cs`. Confirmation codes appear in its log.
 
 ## Event topics
 
@@ -30,13 +30,11 @@ The AppHost creates these Kafka topics when the broker becomes ready:
 - `catalog-event`
 - `payment-event`
 - `order-event`
-- `identity-event`
 
 ## Gateway
 
-The gateway is configured in `AppHost.cs` and currently exposes:
+The gateway is the `ECommerceOS.OcelotApi` project; its routes live in `ECommerceOS.OcelotApi/ocelot.json`:
 
-- Auth traffic under `/api/auth/{**catch-all}`
 - Order traffic under `/api/order/{**catch-all}`
 - Catalog traffic under `/api/catalog/{**catch-all}`
 - Payment traffic under `/api/payment/{**catch-all}`

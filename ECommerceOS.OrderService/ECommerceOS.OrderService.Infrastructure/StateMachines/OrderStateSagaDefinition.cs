@@ -20,7 +20,7 @@ public sealed class OrderStateSagaDefinition : SagaDefinition<OrderState>
         ISagaConfigurator<OrderState> sagaConfigurator,
         IRegistrationContext context)
     {
-        endpointConfigurator.UseMessageRetry(r => r.Interval(5, 1000));
+        // Retries come from the endpoint (ConsumerRetry): a second retry filter here would multiply attempts.
         
         var partition = endpointConfigurator.CreatePartitioner(ConcurrencyLimit);
         

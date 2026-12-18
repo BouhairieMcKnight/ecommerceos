@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="Testcontainers.PostgreSql" Version="4.8.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.5">
+      <PrivateAssets>all</PrivateAssets>
+      <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
+    </PackageReference>
+  </ItemGroup>
+
+  <ItemGroup>
+    <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\ECommerceOS.CatalogService\ECommerceOS.CatalogService.Infrastructure\ECommerceOS.CatalogService.Infrastructure.csproj" />
+    <ProjectReference Include="..\ECommerceOS.CatalogService\ECommerceOS.CatalogService.Presentation\ECommerceOS.CatalogService.Presentation.csproj" />
+    <ProjectReference Include="..\ECommerceOS.OrderService\ECommerceOS.OrderService.Infrastructure\ECommerceOS.OrderService.Infrastructure.csproj" />
+    <ProjectReference Include="..\ECommerceOS.PaymentService\ECommerceOS.PaymentService.Infrastructure\ECommerceOS.PaymentService.Infrastructure.csproj" />
+  </ItemGroup>
+
+</Project>

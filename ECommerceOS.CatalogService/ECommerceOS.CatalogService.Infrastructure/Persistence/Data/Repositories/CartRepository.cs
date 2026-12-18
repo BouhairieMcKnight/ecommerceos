@@ -83,14 +83,15 @@ public class CartRepository(CatalogDbContext dbContext) : ICartRepository
                     SellerId = product.SellerId.Value.ToString(),
                     ProductId = product.Id.Value.ToString(),
                     ImageUrl = cartItem.ImageUrl,
-                    Description = cartItem.Description,
+                    Description = product.Description,
                     Quantity = cartItem.Quantity,
+                    // Charge today's catalog price, not the one copied into the cart.
                     Price = new MoneyModel()
                     {
-                        Amount = (float)cartItem.Price.Amount, 
-                        Currency = cartItem.Price.CurrencyValue.Code
+                        Amount = (float)product.Price.Amount, 
+                        Currency = product.Price.CurrencyValue.Code
                     },
-                    Name = cartItem.Name
+                    Name = product.Name
                 })
             .ToListAsync(cancellationToken);
         

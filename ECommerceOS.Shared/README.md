@@ -4,7 +4,7 @@
 
 ## Contents
 
-- `Auth` for common authentication helpers
+- `Auth` for checking Amazon Cognito access tokens, and the role names
 - `Contracts` for integration-event contracts and service interfaces
 - `Contracts/ProtoBuf` for gRPC definitions shared between services
 - `DTOs` for shared request and response shapes

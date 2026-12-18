@@ -16,7 +16,14 @@ public record CatalogEvent : ISpecificRecord, IOutboxMessage
           "displayName": "Catalog Event",
           "namespace": "ECommerceOS.Shared.Contracts.Messaging.Catalog",
           "fields": [
-            { "name": "MessageId", "displayName": "Event ID", "type": { "type": "string", "logicalType": "uuid" } },
+            {
+              "name": "MessageId",
+              "displayName": "Event ID",
+              "type": {
+                "type": "string",
+                "logicalType": "uuid"
+              }
+            },
             {
               "name": "ProcessedOn",
               "type": [
@@ -28,8 +35,12 @@ public record CatalogEvent : ISpecificRecord, IOutboxMessage
               ],
               "default": null
             },
-            { "name": "Type", "type": "string" },
-            { "name": "IntegrationEvent",
+            {
+              "name": "Type",
+              "type": "string"
+            },
+            {
+              "name": "IntegrationEvent",
               "type": [
                 {
                   "namespace": "ECommerceOS.Shared.Contracts.Messaging.Catalog",
@@ -37,8 +48,20 @@ public record CatalogEvent : ISpecificRecord, IOutboxMessage
                   "name": "CartCheckedOut",
                   "displayName": "Cart Checked Out",
                   "fields": [
-                    { "name": "CartId", "type": { "type": "string", "logicalType": "uuid" } },
-                    { "name": "CustomerId", "type": { "type": "string", "logicalType": "uuid" } },
+                    {
+                      "name": "CartId",
+                      "type": {
+                        "type": "string",
+                        "logicalType": "uuid"
+                      }
+                    },
+                    {
+                      "name": "CustomerId",
+                      "type": {
+                        "type": "string",
+                        "logicalType": "uuid"
+                      }
+                    },
                     {
                       "name": "Checkouts",
                       "displayName": "Checkout Items",
@@ -50,39 +73,106 @@ public record CatalogEvent : ISpecificRecord, IOutboxMessage
                           "displayName": "Checkout Item",
                           "namespace": "ECommerceOS.Shared.DTOs",
                           "fields": [
-                            { "name": "ProductId", "type": { "type": "string", "logicalType": "uuid" } },
-                            { "name": "SellerId", "type": { "type": "string", "logicalType": "uuid" } },
-                            { "name": "ImageUrl", "type": "string" },
-                            { "name": "Name", "type": "string" },
-                            { "name": "Description", "type": "string" },
-                            { "name": "Cost", "type": "string" },
-                            { "name": "Quantity", "type": "int" }
+                            {
+                              "name": "ProductId",
+                              "type": {
+                                "type": "string",
+                                "logicalType": "uuid"
+                              }
+                            },
+                            {
+                              "name": "SellerId",
+                              "type": {
+                                "type": "string",
+                                "logicalType": "uuid"
+                              }
+                            },
+                            {
+                              "name": "ImageUrl",
+                              "type": "string"
+                            },
+                            {
+                              "name": "Name",
+                              "type": "string"
+                            },
+                            {
+                              "name": "Description",
+                              "type": "string"
+                            },
+                            {
+                              "name": "Cost",
+                              "type": "string"
+                            },
+                            {
+                              "name": "Quantity",
+                              "type": "int"
+                            }
                           ]
                         }
                       },
                       "default": []
                     },
-                    { "name": "Version", "type": "int" },
-                    { "name": "CreatedAt", "type": { "type": "long", "logicalType": "timestamp-millis" } }
+                    {
+                      "name": "Version",
+                      "type": "int"
+                    },
+                    {
+                      "name": "CreatedAt",
+                      "type": "long"
+                    }
                   ]
                 },
                 {
                   "type": "record",
                   "name": "InventoryReserved",
-                  "displayName" : "Inventory Reserved",
+                  "displayName": "Product Reserved",
                   "namespace": "ECommerceOS.Shared.Contracts.Messaging.Catalog",
                   "fields": [
-                    { "name": "CartId", "type": { "type": "string", "logicalType": "uuid" } },
-                    { "name": "OrderId", "type": { "type": "string", "logicalType": "uuid" } },
-                    { "name": "Version", "type": "int" },
-                    { "name": "CreatedAt", "type": { "type": "long", "logicalType": "timestamp-millis" } }
+                    {
+                      "name": "CartId",
+                      "type": {
+                        "type": "string",
+                        "logicalType": "uuid"
+                      }
+                    },
+                    {
+                      "name": "OrderId",
+                      "type": {
+                        "type": "string",
+                        "logicalType": "uuid"
+                      }
+                    },
+                    {
+                      "name": "Version",
+                      "type": "int"
+                    },
+                    {
+                      "name": "CreatedAt",
+                      "type": {
+                        "type": "long",
+                        "logicalType": "timestamp-millis"
+                      }
+                    }
                   ]
                 }
               ]
             },
-            { "name": "Attempts", "type": "int" },
-            { "name": "ErrorMessage", "type": ["null", "string"], "default": null },
-            { "name": "CreatedAt", "type": "long" }
+            {
+              "name": "Attempts",
+              "type": "int"
+            },
+            {
+              "name": "ErrorMessage",
+              "type": [
+                "null",
+                "string"
+              ],
+              "default": null
+            },
+            {
+              "name": "CreatedAt",
+              "type": "long"
+            }
           ]
         }
         """");
@@ -93,7 +183,7 @@ public record CatalogEvent : ISpecificRecord, IOutboxMessage
         return fieldPos switch
         {
             0 => MessageId.ToString(),
-            1 => ProcessedOn?.ToBinary(),
+            1 => ProcessedOn,
             2 => Type,
             3 => IntegrationEvent,
             4 => (int)Attempts,
@@ -107,17 +197,18 @@ public record CatalogEvent : ISpecificRecord, IOutboxMessage
     {
         switch (fieldPos)
         {
-            case 0: MessageId = Guid.Parse((string)fieldValue!); break;
-            case 1: ProcessedOn = fieldValue != null ? DateTime.FromBinary((long)fieldValue) : null; break;
+            case 0: MessageId = AvroUuid.Read(fieldValue!); break;
+            case 1: ProcessedOn = AvroTimestamp.ReadNullable(fieldValue); break;
             case 2: Type = (string)fieldValue!; break;
             case 3: IntegrationEvent = (IIntegrationEvent)fieldValue!; break;
-            case 4: Attempts = (short)fieldValue!; break;
+            case 4: Attempts = Convert.ToInt16(fieldValue!); break;
             case 5: ErrorMessage = (string?)fieldValue; break;
             case 6: CreatedAt = DateTime.FromBinary((long)fieldValue!); break;
             default: throw new AvroRuntimeException("Bad index " + fieldPos + " in Put()");
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public Schema Schema => _SCHEMA;
     public Guid MessageId { get; set; }
     public DateTime? ProcessedOn { get; set; }

@@ -1,9 +1,8 @@
+using ECommerceOS.Shared.Resilience;
 using Confluent.SchemaRegistry;
 using Confluent.SchemaRegistry.Serdes;
 using ECommerceOS.OrderService.Infrastructure.Background;
-using ECommerceOS.OrderService.Infrastructure.Auth;
 using ECommerceOS.OrderService.Infrastructure.Caching;
-using ECommerceOS.OrderService.Infrastructure.EmailService;
 using ECommerceOS.OrderService.Infrastructure.Grpc;
 using ECommerceOS.OrderService.Infrastructure.Idempotency;
 using ECommerceOS.OrderService.Infrastructure.IServiceCollectionExtensions;
@@ -19,9 +18,6 @@ public static class DependencyInjection
     public static void AddInfrastructure(this WebApplicationBuilder builder)
     {
         builder.Services.AddAvroRegistrationExtension();
-        builder.Services.ConfigureOptions<JwtOptionsSetup>();
-        builder.Services.ConfigureOptions<JwtBearerOptionsSetup>();
-        builder.Services.AddOptions<SmtpClientOptions>().Bind(builder.Configuration.GetSection(nameof(SmtpClientOptions)));
         builder.AddKafkaProducer<string, OrderEvent>("kafka", (sp, config) =>
         {
             var serializerConfig = new AvroSerializerConfig
@@ -34,9 +30,10 @@ public static class DependencyInjection
             config.SetValueSerializer(new AvroSerializer<OrderEvent>(schemaRegistryClient, serializerConfig));
         });
         
-        builder.Services.AddMessagingServices();
-
+        // Before messaging: hosted services start in this order, and checkouts are read from the database.
         builder.AddPersistence();
+
+        builder.Services.AddMessagingServices();
         
         builder.Services.AddQuartz(configure =>
         {
@@ -49,6 +46,16 @@ public static class DependencyInjection
                         .WithSimpleSchedule(schedule =>
                             schedule.WithIntervalInSeconds(10)
                                 .RepeatForever()));
+
+            var recoveryJobKey = new JobKey(nameof(CheckoutRecoveryJob));
+            configure
+                .AddJob<CheckoutRecoveryJob>(recoveryJobKey)
+                .AddTrigger(trigger =>
+                    trigger.ForJob(recoveryJobKey)
+                        .StartAt(DateBuilder.FutureDate(30, IntervalUnit.Second))
+                        .WithSimpleSchedule(schedule =>
+                            schedule.WithIntervalInSeconds(30)
+                                .RepeatForever()));
         });
         builder.Services.AddQuartzHostedService(); 
         
@@ -57,13 +64,16 @@ public static class DependencyInjection
         builder.Services.AddGrpcClient<Reserve.ReserveClient>("reserve", static options =>
         {
             options.Address = new Uri("https+http://catalogservice");
-        });
+        })
+        // Exponential backoff on Unavailable plus a default deadline (Grpc:Retry).
+        .AddGrpcRetryPolicy();
         
         builder.Services.AddScoped<InventoryReservationService>();
 
         builder.AddRedisDistributedCache("cache");
         builder.Services.AddFusionCache()
-            .WithStackExchangeRedisBackplane();
+            .WithStackExchangeRedisBackplane(options =>
+                options.Configuration = builder.Configuration.GetConnectionString("cache"));
         builder.Services.AddScoped<ICacheService, CacheService>();
     }
 }

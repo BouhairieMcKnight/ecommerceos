@@ -18,6 +18,7 @@ public class Result
    {
       IsSuccess = isSuccess;
       _errors = errors;
+      Error = _errors.FirstOrDefault();
    }
 
    public static Result Success() => new(true, Error.None);

@@ -34,10 +34,7 @@ public static class Endpoint
             {
                 UserId = userId,
                 ProductId = item.ProductId,
-                Name = item.Name,
-                Description = item.Description,
                 Quantity = item.Quantity,
-                Price =  item.Price,
                 ImageUrl = item.ImageUrl,
                 IdempotentCommandId = idempotencyId
             };

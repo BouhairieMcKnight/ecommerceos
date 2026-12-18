@@ -13,6 +13,8 @@ public class CreateTransactionCommand : ICommand
 public record TransactionLineItem
 {
     public UserId SellerId { get; set; }
+    /// <summary>Line total: unit price × quantity, in minor units.</summary>
     public Money Cost { get; set; }
     public ProductId ProductId { get; set; }
+    public required int Quantity { get; set; }
 }

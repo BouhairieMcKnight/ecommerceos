@@ -21,6 +21,7 @@ public static class AddPersistenceExtension
         
         builder.Services.AddScoped<IPaymentRepository, PaymentRepository>();
         builder.Services.AddScoped<ITransactionRepository, TransactionRepository>();
+        builder.Services.AddScoped<ISellerAccountRepository, SellerAccountRepository>();
         builder.Services.AddHostedService<MigrationService>();
     }
 }

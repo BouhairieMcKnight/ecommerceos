@@ -108,29 +108,4 @@ public class CatalogRepository(CatalogDbContext dbContext) : ICatalogRepository
 
         return Task.FromResult(Result<IQueryable<Product>>.Success(productsQuery));
     }
-
-    public async Task<Result> ReserveInventoryAsync(
-        Dictionary<ProductId, int> requestedProducts, CancellationToken cancellationToken = default)
-    {
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-        
-        var productIds = requestedProducts.Keys.ToList();
-        
-        var affected = await dbContext.Set<Product>()
-            .Where(p => productIds.Contains(p.Id))
-            .Where(p => p.Quantity >= requestedProducts[p.Id])
-            .ExecuteUpdateAsync(setter => setter
-                .SetProperty(p => 
-                    p.Quantity, p => p.Quantity - requestedProducts[p.Id]), cancellationToken: cancellationToken);
-        
-        if (affected != requestedProducts.Count)
-        {
-            await transaction.RollbackAsync(cancellationToken);
-            return Result.Failure(ProductErrors.NotFound);
-        }
-        
-        await transaction.CommitAsync(cancellationToken);
-        
-        return Result.Success();
-    }
 }

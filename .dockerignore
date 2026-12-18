@@ -1,0 +1,13 @@
+**/bin/
+**/obj/
+**/node_modules/
+**/.vs/
+**/.idea/
+**/.ai/
+**/.aspire/
+.git/
+deploy/cdk/cdk.out/
+deploy/cdk/**/bin/
+deploy/cdk/**/obj/
+**/*.user
+**/.DS_Store

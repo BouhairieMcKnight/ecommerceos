@@ -14,6 +14,4 @@ public interface ICatalogRepository : IRepository<Product, ProductId>
         string? sortOrder,
         string? searchTerm,
         CancellationToken cancellationToken = default);
-
-    Task<Result> ReserveInventoryAsync(Dictionary<ProductId, int> products, CancellationToken cancellationToken = default);
 }

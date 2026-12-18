@@ -19,6 +19,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ECommerceOS.OrderService.Application\ECommerceOS.OrderService.Application.csproj" />
     <ProjectReference Include="..\ECommerceOS.OrderService.Domain\ECommerceOS.OrderService.Domain.csproj" />
   </ItemGroup>
 

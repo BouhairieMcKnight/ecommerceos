@@ -13,7 +13,7 @@ public class ChangeProductCommandValidator : AbstractValidator<ChangeProductComm
 
         RuleFor(command => command.Price)
             .NotEmpty()
-            .Must(price => price!.Amount > 0 && price.CurrencyValue.Code is "EUR" or "US")
+            .Must(price => price!.Amount > 0 && price.CurrencyValue.Code is "EUR" or "USD")
             .WithMessage("Price is invalid")
             .When(command => command.Price is not null);
         

@@ -9,7 +9,6 @@
     </PropertyGroup>
 
     <ItemGroup>
-        <ProjectReference Include="..\ECommerceOS.AuthService\ECommerceOS.AuthService.WebApi\ECommerceOS.AuthService.WebApi.csproj" />
         <ProjectReference Include="..\ECommerceOS.CatalogService\ECommerceOS.CatalogService.WebApi\ECommerceOS.CatalogService.WebApi.csproj" />
         <ProjectReference Include="..\ECommerceOS.OcelotApi\ECommerceOS.OcelotApi.csproj" />
         <ProjectReference Include="..\ECommerceOS.OrderService\ECommerceOS.OrderService.WebApi\ECommerceOS.OrderService.WebApi.csproj" />
@@ -18,7 +17,6 @@
 
     <ItemGroup>
         <PackageReference Include="Apache.Avro" Version="1.12.1" />
-        <PackageReference Include="Aspire.Hosting.Azure.Storage" Version="13.2.4" />
         <PackageReference Include="Aspire.Hosting.Kafka" Version="13.2.4" />
         <PackageReference Include="Aspire.Hosting.PostgreSQL" Version="13.2.4" />
         <PackageReference Include="Aspire.Hosting.Redis" Version="13.2.4" />

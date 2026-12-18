@@ -54,3 +54,12 @@ public record PaymentIntentCapturable
     public required string Currency { get; set; }
     public required TransactionId TransactionId { get; set; }
 }
+
+/// <summary>Answers <see cref="PaymentIntentCapturable"/> once it is stored, so Stripe is only told "received" after that.</summary>
+public record PaymentAuthorizationRecorded
+{
+    public required TransactionId TransactionId { get; set; }
+}
+
+/// <summary>Sends the command a checkout is waiting on again. See <see cref="Background.CheckoutRecoveryJob"/>.</summary>
+public record ResumePaymentCheckout(Guid CorrelationId);

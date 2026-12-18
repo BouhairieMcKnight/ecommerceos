@@ -16,8 +16,13 @@ public class ProcessCapturePaymentConsumer(
                 context.Message.Amount,
                 context.Message.IdempotencyKey,
                 context.CancellationToken);
+
+            await context.Publish(
+                new PaymentIntentCompleted { TransactionId = context.Message.TransactionId },
+                context.CancellationToken);
         }
-        catch (Exception ex)
+        // A cancelled call (shutdown, timeout) is not a declined payment: the checkout sends the command again.
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             await context.Publish(new TransactionFailed
             {

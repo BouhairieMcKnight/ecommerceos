@@ -64,7 +64,7 @@ public class DispatchDomainEventsInterceptor(
                         OrderId = @event.OrderId,
                         CustomerId = @event.CustomerId,
                         TransactionId = @event.TransactionId,
-                        OrderItems = @event.OrderItems.Adapt<List<CheckoutDto>>(),
+                        OrderItems = ToCheckoutItems(@event.OrderItems),
                         Version = 1,
                         CreatedAt = @event.OccurredOn.DateTime
                     },
@@ -75,7 +75,7 @@ public class DispatchDomainEventsInterceptor(
                         CreatedAt = @event.OccurredOn.DateTime,
                         ExpectedDeliveryDate = @event.ExpectedDeliveryDate,
                         CustomerId = @event.CustomerId,
-                        OrderItems = @event.OrderItems.Adapt<List<CheckoutDto>>(),
+                        OrderItems = ToCheckoutItems(@event.OrderItems),
                         Version = 1
                     },
                     OrderCancelDomainEvent @event => new OrderCancelled
@@ -83,7 +83,7 @@ public class DispatchDomainEventsInterceptor(
                         OrderId = @event.OrderId,
                         TransactionId = @event.TransactionId,
                         CustomerId = @event.CustomerId,
-                        OrderItems = @event.OrderItems.Adapt<List<CheckoutDto>>(),
+                        OrderItems = ToCheckoutItems(@event.OrderItems),
                         Reason = @event.Reason ?? "Cancelled",
                         Version = 1,
                         CreatedAt = @event.OccurredOn.DateTime
@@ -97,7 +97,7 @@ public class DispatchDomainEventsInterceptor(
             {
                 MessageId = Guid.NewGuid(),
                 Type = integrationEvent!.GetType().Name,
-                CreatedAt = timeProvider.GetUtcNow().DateTime,
+                CreatedAt = timeProvider.GetUtcNow().UtcDateTime,
                 IntegrationEvent = await serializer.SerializeAsync(integrationEvent, ValueContext)
             }).ToList();
         
@@ -105,4 +105,15 @@ public class DispatchDomainEventsInterceptor(
         
         await dbContext.Set<OutboxMessage>().AddRangeAsync(messages);
     }
+
+    // Mapped by hand: the price is called Price here and Cost in the contract, so a by-name mapper drops it.
+    private static List<CheckoutDto> ToCheckoutItems(IEnumerable<OrderItem> items) =>
+        items.Select(item => new CheckoutDto
+        {
+            ProductId = item.ProductId,
+            SellerId = item.SellerId,
+            Cost = item.Price,
+            Quantity = item.Quantity,
+            ImageUrl = item.ImageUrl
+        }).ToList();
 }

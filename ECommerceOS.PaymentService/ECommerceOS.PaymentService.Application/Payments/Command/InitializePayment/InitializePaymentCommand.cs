@@ -4,4 +4,7 @@ public record InitializePaymentCommand(
     Guid IdempotentCommandId,
     UserId? UserId,
     string PaymentMethod)
-    : ICommand<string>, IIdempotentCommand;
+    : ICommand<string>, IIdempotentCommand
+{
+    public UserId? IdempotencyOwner => UserId;
+}

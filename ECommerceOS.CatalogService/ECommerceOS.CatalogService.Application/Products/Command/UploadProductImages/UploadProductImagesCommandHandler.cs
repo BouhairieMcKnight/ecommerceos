@@ -1,11 +1,11 @@
-using System.Collections.Concurrent;
 using Microsoft.AspNetCore.Http;
 
 namespace ECommerceOS.CatalogService.Application.Products.Command.UploadProductImages;
 
 public class UploadProductImagesCommandHandler(
     IBlobService blobService,
-    ICatalogRepository catalogRepository)
+    ICatalogRepository catalogRepository,
+    ICacheService cacheService)
     : ICommandHandler<UploadProductImagesCommand>
 {
     public async Task<Result> Handle(
@@ -18,7 +18,11 @@ public class UploadProductImagesCommandHandler(
                 request.Files,
                 request.ImageNames,
                 cancellationToken))
-            .TapAsync(async p => await catalogRepository.UpdateAsync(p, cancellationToken));
+            .TapAsync(async p =>
+            {
+                await catalogRepository.UpdateAsync(p, cancellationToken);
+                await cacheService.RemoveAsync(nameof(Product), cancellationToken);
+            });
         
         return result.Match(
             success => Result.Success(),
@@ -31,21 +35,22 @@ public class UploadProductImagesCommandHandler(
         List<string> fileNames,
         CancellationToken cancellationToken)
     {
-        var results = new ConcurrentBag<string>();
-        await Task.WhenAll(files.Zip(fileNames).Select(async (pair) =>
+        // WhenAll keeps the order of the files, so the images are stored in the order they were sent.
+        var urls = await Task.WhenAll(files.Zip(fileNames).Select(async pair =>
         {
             var (file, fileName) = pair;
-            await using (var stream = file.OpenReadStream())
-            {
-                var uri = await blobService.UploadImagesAsync(stream, $"{product.Name}_{product.Id}",
-                    fileName, cancellationToken: cancellationToken);
-                results.Add(uri);
-            }
+            await using var stream = file.OpenReadStream();
+            return await blobService.UploadImagesAsync(stream, product.Id.ToString(),
+                fileName, cancellationToken: cancellationToken);
         }));
-        
-        var errors = results.Select(product.UploadImage)
+
+        // Uploading a file name again replaces the stored file; the product already links to it.
+        var errors = urls.Distinct()
+            .Except(product.ImageUrls)
+            .ToArray()
+            .Select(product.UploadImage)
+            .Where(result => !result.IsSuccess)
             .Select(result => result.Error)
-            .Where(error => error is not null)
             .Distinct()
             .ToArray();
 

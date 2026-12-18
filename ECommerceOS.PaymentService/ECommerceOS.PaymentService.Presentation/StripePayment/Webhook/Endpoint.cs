@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Builder;
 namespace ECommerceOS.PaymentService.Presentation.StripePayment.Webhook;
 
 public static class Endpoint
@@ -6,7 +7,9 @@ public static class Endpoint
 
     public static RouteHandlerBuilder MapWebhookEndpoint(this RouteGroupBuilder groupBuilder)
     {
-        return groupBuilder.MapPost(Route, HandleAsync);
+        return groupBuilder.MapPost(Route, HandleAsync)
+            // Stripe retries failed deliveries itself and every payload is signature-checked.
+            .DisableRateLimiting();
     }
 
     private static async Task<IResult> HandleAsync(

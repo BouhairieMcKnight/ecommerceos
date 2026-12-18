@@ -1,25 +1,35 @@
+using ECommerceOS.Shared.Idempotency;
+
 namespace ECommerceOS.PaymentService.Infrastructure.Idempotency;
 
-public class IdempotencyService(
-    PaymentDbContext dbContext) : IIdempotencyService
+public class IdempotencyService(PaymentDbContext dbContext) : IIdempotencyService
 {
-    public async Task<bool> RequestExistsAsync(Guid requestId, CancellationToken cancellationToken = default)
+    /// <summary>EnsureCreated does not alter existing tables, so MigrationService adds the column to older databases.</summary>
+    public const string EnsureResponseColumnSql =
+        """ALTER TABLE idempotent_requests ADD COLUMN IF NOT EXISTS response text NULL""";
+
+    public async Task<bool> TryBeginAsync(Guid requestId, string requestName, CancellationToken cancellationToken = default)
     {
-        return await dbContext.Set<IdempotentRequest>().AsNoTracking()
-            .AnyAsync(i => i.Id == requestId, cancellationToken);
+        var now = DateTimeOffset.UtcNow;
+        return await dbContext.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO idempotent_requests (id, name, created_on_utc)
+             VALUES ({requestId}, {requestName}, {now})
+             ON CONFLICT DO NOTHING
+             """, cancellationToken) == 1;
     }
 
-    public async Task CreateRequestAsync(Guid requestId, string requestName,
-        CancellationToken cancellationToken = default)
-    {
-        var idempotentRequest = new IdempotentRequest
-        {
-            Id = requestId,
-            Name = requestName,
-            CreatedOnUtc = DateTimeOffset.UtcNow
-        };
-        
-        await dbContext.Set<IdempotentRequest>().AddAsync(idempotentRequest, cancellationToken);
-        await dbContext.SaveChangesAsync(cancellationToken);
-    }
+    public Task<string?> GetResponseAsync(Guid requestId, CancellationToken cancellationToken = default) =>
+        dbContext.Set<IdempotentRequest>().Where(r => r.Id == requestId)
+            .Select(r => r.Response).SingleOrDefaultAsync(cancellationToken);
+
+    public Task CompleteAsync(Guid requestId, string response, CancellationToken cancellationToken = default) =>
+        dbContext.Set<IdempotentRequest>().Where(r => r.Id == requestId)
+            .ExecuteUpdateAsync(set => set.SetProperty(r => r.Response, response), cancellationToken);
+
+    public Task ReleaseAsync(Guid requestId, CancellationToken cancellationToken = default) =>
+        dbContext.Set<IdempotentRequest>().Where(r => r.Id == requestId).ExecuteDeleteAsync(cancellationToken);
+
+    public Task<int> DeleteOlderThanAsync(DateTimeOffset time, CancellationToken cancellationToken = default) =>
+        dbContext.Set<IdempotentRequest>().Where(r => r.CreatedOnUtc < time).ExecuteDeleteAsync(cancellationToken);
 }

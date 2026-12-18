@@ -1,3 +1,4 @@
+using Error = ECommerceOS.Shared.Result.Error;
 using ECommerceOS.Shared.DTOs;
 
 namespace ECommerceOS.PaymentService.Infrastructure.External.StripeGateway;
@@ -6,6 +7,7 @@ public class StripeTransactionService(
     SessionService sessionService,
     RefundService refundService,
     PaymentIntentService paymentIntentService,
+    StripeCustomers customers,
     PaymentDbContext dbContext) : ITransactionService
 {
     private const string UiMode = "embedded";
@@ -15,7 +17,7 @@ public class StripeTransactionService(
         TransactionId transactionId, Money amount, CancellationToken cancellationToken = default)
     {
         var paymentIntentId = await GetPaymentIntentIdAsync(transactionId, cancellationToken);
-        return await CreateRefundAsync(paymentIntentId, amount, cancellationToken);
+        return await CreateRefundAsync(paymentIntentId, amount, Guid.NewGuid().ToString("D"), cancellationToken);
     }
 
     public async Task<string> RefundCheckoutAsync(
@@ -67,9 +69,13 @@ public class StripeTransactionService(
                     return Result<string>.Failure(TransactionErrors.NotValidOperation);
                 }
 
-                var refundStatus = await CreateRefundAsync(paymentIntentId, refundAmount, cancellationToken);
+                var refundStatus = await CreateRefundAsync(
+                    paymentIntentId, refundAmount, $"cancel-{transactionId.Value:N}", cancellationToken);
                 return Result<string>.Success(refundStatus);
             }
+            case nameof(TransactionStatus.Cancelled):
+                // Voided by an earlier attempt that stopped before it was recorded.
+                return Result<string>.Success(paymentIntent.Status);
             default:
                 return Result<string>.Failure(TransactionErrors.NotValidOperation);
         }
@@ -81,11 +87,7 @@ public class StripeTransactionService(
         CancellationToken cancellationToken = default)
     {
         var transactionId = new TransactionId(Guid.NewGuid());
-        var customerId =
-            await dbContext.Set<StripeAccount>()
-                .Where(a => a.UserId == userId)
-                .Select(a => a.AccountId)
-                .FirstOrDefaultAsync(cancellationToken);
+        var customerId = await customers.GetOrCreateAsync(userId, cancellationToken);
         
         var priceOptions = products.Select(product => 
             (new SessionLineItemPriceDataOptions
@@ -96,7 +98,8 @@ public class StripeTransactionService(
             {
                 Name = product.Name,
                 Description = product.Description,
-                Images = [product.ImageUrl],
+                // Stripe rejects empty image URLs.
+                Images = string.IsNullOrWhiteSpace(product.ImageUrl) ? null : [product.ImageUrl],
                 Metadata =
                 {
                     ["ProductId"] = product.ProductId.Value.ToString("D"),
@@ -125,10 +128,14 @@ public class StripeTransactionService(
             
             PaymentIntentData = new SessionPaymentIntentDataOptions
             {
+                // Authorize now, capture once the order service has reserved inventory.
                 CaptureMethod = "manual",
+                // Ties the charge to the seller transfers made from it.
+                TransferGroup = transactionId.Value.ToString("D"),
                 Metadata =
                 {
-                    ["TransactionId"] = transactionId.Value.ToString("D")
+                    [StripeMetadataKeys.TransactionId] = transactionId.Value.ToString("D"),
+                    [StripeMetadataKeys.AccountId] = userId.Value.ToString("D")
                 }
             },
             
@@ -147,6 +154,12 @@ public class StripeTransactionService(
         };
         
         var session = await sessionService.CreateAsync(sessionOptions, requestOptions, cancellationToken);
+
+        // Captures, refunds and transfers find their Stripe objects through this row.
+        await dbContext.Set<StripeTransactionMetadata>().AddAsync(
+            StripeTransactionMetadata.Create(transactionId, session.Id, customerId),
+            cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
 
         return session.ClientSecret;
     }
@@ -178,7 +191,57 @@ public class StripeTransactionService(
             IdempotencyKey = idempotencyKey.ToString("D")
         };
 
-        await paymentIntentService.CaptureAsync(paymentIntentId, captureOptions, requestOptions, cancellationToken);
+        try
+        {
+            await paymentIntentService.CaptureAsync(paymentIntentId, captureOptions, requestOptions, cancellationToken);
+        }
+        catch (StripeException ex) when (ex.StripeError?.PaymentIntent?.Status == "succeeded")
+        {
+            // Captured by an earlier attempt, after Stripe forgot its idempotency key (24 hours).
+        }
+    }
+
+    public async Task<Result<string>> RefundAsync(
+        TransactionId transactionId,
+        long amount,
+        string idempotencyKey,
+        string reason,
+        CancellationToken cancellationToken = default)
+    {
+        try
+        {
+            var paymentIntentId = await GetPaymentIntentIdAsync(transactionId, cancellationToken);
+            var options = new RefundCreateOptions
+            {
+                PaymentIntent = paymentIntentId,
+                Amount = amount,
+                // Stripe only accepts these three reasons; anything else is kept in metadata.
+                Reason = reason is "duplicate" or "fraudulent" or "requested_by_customer" ? reason : null,
+                Metadata = new Dictionary<string, string>
+                {
+                    [StripeMetadataKeys.TransactionId] = transactionId.Value.ToString("D"),
+                    [StripeMetadataKeys.Source] = StripeMetadataKeys.SourcePlatform,
+                    ["Reason"] = reason.Length > 500 ? reason[..500] : reason
+                }
+            };
+
+            var refund = await refundService.CreateAsync(
+                options,
+                new RequestOptions { IdempotencyKey = idempotencyKey },
+                cancellationToken);
+
+            return refund.Status is "failed" or "canceled"
+                ? Result<string>.Failure(Error.Failure("Stripe.Refund", $"Refund {refund.Id} {refund.Status}"))
+                : Result<string>.Success(refund.Id);
+        }
+        catch (StripeException ex)
+        {
+            return Result<string>.Failure(Error.Failure("Stripe.Refund", ex.StripeError?.Message ?? ex.Message));
+        }
+        catch (InvalidOperationException ex)
+        {
+            return Result<string>.Failure(Error.Failure("Stripe.Refund", ex.Message));
+        }
     }
 
     private async Task<string> GetPaymentIntentIdAsync(
@@ -186,16 +249,20 @@ public class StripeTransactionService(
         CancellationToken cancellationToken)
     {
         var stripeTransaction = await dbContext.Set<StripeTransactionMetadata>()
-            .Where(t => t.TransactionId == transactionId)
-            .Select(t => t.Id)
-            .FirstOrDefaultAsync(cancellationToken);
+            .AsNoTracking()
+            .FirstOrDefaultAsync(t => t.TransactionId == transactionId, cancellationToken);
 
-        if (string.IsNullOrWhiteSpace(stripeTransaction))
+        if (stripeTransaction is null)
         {
             throw new InvalidOperationException($"No stripe transaction metadata found for transaction {transactionId.Value}.");
         }
 
-        var session = await sessionService.GetAsync(stripeTransaction, cancellationToken: cancellationToken);
+        if (!string.IsNullOrWhiteSpace(stripeTransaction.PaymentIntentId))
+        {
+            return stripeTransaction.PaymentIntentId;
+        }
+
+        var session = await sessionService.GetAsync(stripeTransaction.Id, cancellationToken: cancellationToken);
         var paymentIntentId = session.PaymentIntentId;
         if (string.IsNullOrWhiteSpace(paymentIntentId))
         {
@@ -208,6 +275,7 @@ public class StripeTransactionService(
     private async Task<string> CreateRefundAsync(
         string paymentIntentId,
         Money amount,
+        string idempotencyKey,
         CancellationToken cancellationToken)
     {
         var options = new RefundCreateOptions
@@ -219,7 +287,7 @@ public class StripeTransactionService(
 
         var requestOptions = new RequestOptions
         {
-            IdempotencyKey = Guid.NewGuid().ToString("D")
+            IdempotencyKey = idempotencyKey
         };
 
         var refund = await refundService.CreateAsync(options, requestOptions, cancellationToken);

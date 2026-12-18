@@ -16,6 +16,17 @@ public interface ITransactionService
         CancellationToken cancellationToken = default);
     Task<string> GetTransactionStatusAsync(string sessionId, CancellationToken cancellationToken = default);
 
+    /// <summary>
+    /// Refunds <paramref name="amount"/> (minor units) of the buyer's charge. Returns the provider's refund id.
+    /// Reusing <paramref name="idempotencyKey"/> returns the original refund instead of creating another.
+    /// </summary>
+    Task<Result<string>> RefundAsync(
+        TransactionId transactionId,
+        long amount,
+        string idempotencyKey,
+        string reason,
+        CancellationToken cancellationToken = default);
+
     Task CapturePaymentAsync(TransactionId transactionId,
         long amount,
         Guid idempotencyKey,

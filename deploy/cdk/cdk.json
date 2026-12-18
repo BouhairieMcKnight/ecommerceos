@@ -1,0 +1,7 @@
+{
+  "app": "dotnet run --project src/ECommerceOS.Deploy.Aws/ECommerceOS.Deploy.Aws.csproj",
+  "watch": {
+    "include": ["src/**"],
+    "exclude": ["**/bin", "**/obj"]
+  }
+}

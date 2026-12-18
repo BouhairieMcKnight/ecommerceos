@@ -1,8 +1,8 @@
 namespace ECommerceOS.CatalogService.Application.Products.Command.ReserveInventory;
 
-public record ReserveInventoryCommand : ICommand, IIdempotentCommand
+/// <summary>Holds stock for an order. Repeating it for the same order does not take the stock twice.</summary>
+public record ReserveInventoryCommand : ICommand
 {
-    public Guid IdempotentCommandId { get; init; }
-    public required UserId UserId { get; init; }
+    public required OrderId OrderId { get; init; }
     public required Dictionary<ProductId, int> ReserveProducts { get; init; }
 }

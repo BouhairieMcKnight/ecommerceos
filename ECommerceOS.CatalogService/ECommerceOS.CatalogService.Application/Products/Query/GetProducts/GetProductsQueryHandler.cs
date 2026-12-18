@@ -24,7 +24,12 @@ public class GetProductsQueryHandler(
         
         var result = await queryable.BindAsync(async query =>
         {
-            var res = await query.ProjectToType<GetProductsQueryResponse>()
+            var res = await query
+                // The first image added is the one shown in lists.
+                .Select(product => new GetProductsQueryResponse(
+                    product.Id,
+                    product.Images.OrderBy(image => image.Id).Select(image => image.Url).FirstOrDefault() ?? string.Empty,
+                    product.Description, product.Name, product.Price))
                 .PaginatedListAsync(request.PageNumber, request.PageSize, cancellationToken);
             
             return Result<PaginatedList<GetProductsQueryResponse>>.Success(res);

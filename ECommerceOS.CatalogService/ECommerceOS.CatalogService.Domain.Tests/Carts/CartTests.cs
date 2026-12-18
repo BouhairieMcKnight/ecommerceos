@@ -16,7 +16,8 @@ public sealed class CartTests
             "https://cdn.example.com/2.png",
             2,
             "Description",
-            "Name");
+            "Name",
+            new UserId(Guid.NewGuid()));
 
         Assert.True(addResult.IsSuccess);
         Assert.Equal(1, cart.Count);
@@ -36,7 +37,8 @@ public sealed class CartTests
             "https://cdn.example.com/3.png",
             1,
             "Test item",
-            "Test");
+            "Test",
+            new UserId(Guid.NewGuid()));
 
         cart.ClearCart();
 
@@ -45,5 +47,37 @@ public sealed class CartTests
         Assert.Equal(cart.Id, domainEvent.CartId);
         Assert.Single(domainEvent.CheckoutItems);
         Assert.Equal(productId, domainEvent.CheckoutItems[0].ProductId);
+    }
+
+    [Fact]
+    public void PlaceOrder_WithItems_RaisesReservedEventForOrderAndEmptiesCart()
+    {
+        var cart = Cart.Create(new UserId(Guid.NewGuid())).Value!;
+        var productId = new ProductId(Guid.NewGuid());
+        var orderId = new OrderId(Guid.NewGuid());
+        cart.AddItem(productId, Money.Create(Currency.Usd, 20m)!, "https://cdn.example.com/3.png", 3, "Test item", "Test", new UserId(Guid.NewGuid()));
+
+        var result = cart.PlaceOrder(orderId);
+
+        Assert.True(result.IsSuccess);
+        Assert.Empty(cart.CartItems);
+        var reserved = Assert.Single(cart.DomainEvents.OfType<CartProductsReservedDomainEvent>());
+        Assert.Equal(orderId, reserved.OrderId);
+        Assert.Equal(cart.Id, reserved.CartId);
+        var item = Assert.Single(reserved.CheckoutItems);
+        Assert.Equal(productId, item.ProductId);
+        Assert.Equal(3, item.Quantity);
+        Assert.Single(cart.DomainEvents.OfType<CartClearedDomainEvent>());
+    }
+
+    [Fact]
+    public void PlaceOrder_WithEmptyCart_FailsWithoutRaisingEvents()
+    {
+        var cart = Cart.Create(new UserId(Guid.NewGuid())).Value!;
+
+        var result = cart.PlaceOrder(new OrderId(Guid.NewGuid()));
+
+        Assert.False(result.IsSuccess);
+        Assert.Empty(cart.DomainEvents);
     }
 }

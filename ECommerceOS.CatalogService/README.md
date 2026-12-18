@@ -21,14 +21,14 @@ HTTP route groups:
 
 The HTTP surface includes:
 
-- create product
+- create product (Seller or Admin role)
 - get product by id
 - get paginated products
-- upload product images
+- upload product images (the product's seller, or an Admin)
 - delete product
 - get category hierarchy
 - get cart
-- add item to cart
+- add item to cart (price, name and seller come from the product, not the request)
 - submit checkout
 
 gRPC surface:
@@ -38,14 +38,14 @@ gRPC surface:
 ## Infrastructure dependencies
 
 - PostgreSQL database: `catalogdb`
-- Azure Blob Storage connection: `blobs`
+- Amazon S3 for product images (LocalStack locally, S3 + CloudFront on AWS)
 - Kafka producer for `catalog-event`
-- Kafka consumer for `order-event`
+- Kafka consumer for `order-event`: empties bought items from the cart when an order is confirmed, returns stock when one fails or is cancelled
 - Schema Registry for Avro serialization
 - Redis plus session state for cart workflows
 - Quartz for scheduled outbox publishing
 - gRPC client to `PaymentService` checkout flow
-- JWT authentication configuration
+- Amazon Cognito access tokens for authentication
 
 ## Configuration
 
@@ -57,9 +57,8 @@ Key sections:
 - `ConnectionStrings:kafka`
 - `ConnectionStrings:schemaRegistry`
 - `ConnectionStrings:cache`
-- `ConnectionStrings:blobs`
-- `JwtOptions`
-- `SmtpClientOptions`
+- `Storage:S3`: `BucketName`, `KeyPrefix`, `PublicBaseUrl`, `ServiceUrl` and `ForcePathStyle` (LocalStack only), `CreateBucketIfMissing`, `UploadUrlExpiryMinutes`
+- `Cognito`: `Authority`, `ClientId`
 
 ## Run locally
 
@@ -75,7 +74,30 @@ Standalone:
 dotnet run --project ECommerceOS.CatalogService.WebApi
 ```
 
-Standalone execution requires PostgreSQL, Kafka, Schema Registry, Redis, blob storage, and any downstream service dependencies to be available.
+Standalone execution requires PostgreSQL, Kafka, Schema Registry, Redis, an S3 endpoint, and any downstream service dependencies to be available.
+
+## Product images
+
+Images are stored in S3 under `<KeyPrefix>/<productId>/<file>` and served from `Storage:S3:PublicBaseUrl` (CloudFront in AWS).
+
+Creating a product returns presigned upload URLs so the client can upload straight to S3:
+
+```json
+{
+  "productId": "…",
+  "imageUploads": [
+    { "fileName": "front.jpg", "uploadUrl": "https://…presigned…", "publicUrl": "https://cdn…/products/<id>/front.jpg" }
+  ]
+}
+```
+
+`PUT` each file's bytes to its `uploadUrl` within `UploadUrlExpiryMinutes` (default 10). The product already stores the `publicUrl`s.
+
+`PUT /products/upload-images` uploads through the service instead. It takes an `X-Idempotency-Key` header and a multipart form with `productId`, the `files`, and one `imageNames` value per file. Only the product's seller or an Admin can use it. Sending a file name again replaces that image.
+
+Links are stored in the `product_images` table. The product page returns all of them in the order they were added, and the product list returns the first one.
+
+On AWS the service authenticates with its ECS task role; it needs no access keys.
 
 ## Test
 

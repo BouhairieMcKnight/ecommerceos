@@ -78,3 +78,28 @@ public record ConfirmOrderFailed
     public required OrderId OrderId { get; init; }
     public string? Reason { get; init; }
 }
+
+/// <summary>The checkout failed before an order existed: release its stock and the buyer's payment.</summary>
+public record RejectCheckout
+{
+    public required OrderId OrderId { get; init; }
+    public required TransactionId TransactionId { get; init; }
+    public required UserId CustomerId { get; init; }
+    public required List<CheckoutDto> OrderItems { get; init; }
+    public required string Reason { get; init; }
+}
+
+/// <summary>The failure is in the outbox, so it will reach the other services.</summary>
+public record CheckoutRejected
+{
+    public required OrderId OrderId { get; init; }
+}
+
+/// <summary>The order is cancelled, or already was.</summary>
+public record OrderCancellationCompleted
+{
+    public required OrderId OrderId { get; init; }
+}
+
+/// <summary>Sends the command a checkout is waiting on again. See <see cref="Background.CheckoutRecoveryJob"/>.</summary>
+public record ResumeOrderCheckout(Guid CorrelationId);

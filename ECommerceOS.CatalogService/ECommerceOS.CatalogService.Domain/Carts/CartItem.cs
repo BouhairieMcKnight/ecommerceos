@@ -22,7 +22,8 @@ public class CartItem : BaseEntity<CartItemId>
         string imageUrl,
         string description,
         Money price,
-        string name)
+        string name,
+        UserId sellerId)
     {
         var id = new CartItemId(Guid.NewGuid());
         
@@ -35,7 +36,8 @@ public class CartItem : BaseEntity<CartItemId>
             Quantity = quantity,
             Price = price,
             Description =  description,
-            Name =  name
+            Name =  name,
+            SellerId = sellerId
         };
         
         return cartItem;

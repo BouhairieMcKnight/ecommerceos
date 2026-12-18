@@ -1,3 +1,5 @@
+using FluentValidation.Results;
+
 namespace ECommerceOS.OrderService.Application.Common.Behaviors;
 
 public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TRequest>> validators)
@@ -16,8 +18,15 @@ public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TReq
             return await next(cancellationToken);
         }
 
-        Error[] errors = validators.Select(validator => validator.Validate(request))
-            .SelectMany(result => result.Errors)
+        // One at a time: validators share the request's DbContext, which does not allow concurrent queries.
+        var failures = new List<ValidationFailure>();
+        foreach (var validator in validators)
+        {
+            var validation = await validator.ValidateAsync(request, cancellationToken);
+            failures.AddRange(validation.Errors);
+        }
+
+        Error[] errors = failures
             .Where(failure => failure is not null)
             .Select(failure => Error.Validation(
                 failure.PropertyName,
@@ -27,7 +36,7 @@ public class ValidationBehavior<TRequest, TResponse>(IEnumerable<IValidator<TReq
 
         if (errors.Any())
         {
-            return (Result.Failure(errors) as TResponse)!;
+            return FailureFactory.Create<TResponse>(errors);
         }
 
         return await next(cancellationToken);

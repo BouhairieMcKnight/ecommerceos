@@ -28,7 +28,8 @@ public class TransactionTests
         var result = transaction.AddTransactionItem(
             new UserId(Guid.NewGuid()),
             new ProductId(Guid.NewGuid()),
-            Money.Create(Currency.Usd, 19.99m)!);
+            Money.Create(Currency.Usd, 19.99m)!,
+            quantity: 1);
 
         Assert.False(result.IsSuccess);
         Assert.Empty(transaction.TransactionItems);
@@ -42,7 +43,8 @@ public class TransactionTests
         var addResult = transaction.AddTransactionItem(
             new UserId(Guid.NewGuid()),
             new ProductId(Guid.NewGuid()),
-            Money.Create(Currency.Usd, 9.50m)!);
+            Money.Create(Currency.Usd, 9.50m)!,
+            quantity: 1);
 
         Assert.True(addResult.IsSuccess);
         var item = Assert.Single(transaction.TransactionItems);
@@ -65,15 +67,27 @@ public class TransactionTests
     }
 
     [Fact]
-    public void CancelTransaction_WhenCompleted_ShouldStartRefund()
+    public void CancelTransaction_WhenCaptured_ShouldRequireRefund()
     {
         var transaction = CreateTransaction(nameof(TransactionStatus.Completed));
 
         var result = transaction.CancelTransaction("customer requested cancellation");
 
+        Assert.False(result.IsSuccess);
+        Assert.Equal(TransactionErrors.AlreadyCaptured, result.Error);
+        Assert.False(transaction.Status.HasFlag(TransactionStatus.Cancelled));
+    }
+
+    [Fact]
+    public void CancelTransaction_WhenAuthorizedOnly_ShouldCancelAndRaiseCancelledEvent()
+    {
+        var transaction = CreateTransaction(nameof(TransactionStatus.Confirmed));
+
+        var result = transaction.CancelTransaction("inventory unavailable");
+
         Assert.True(result.IsSuccess);
-        Assert.Contains(transaction.DomainEvents, e => e is TransactionStartedRefundDomainEvent);
-        Assert.DoesNotContain(transaction.DomainEvents, e => e is TransactionStatusChangedDomainEvent s && s.TransactionStatus.HasFlag(TransactionStatus.Cancelled));
+        Assert.True(transaction.Status.HasFlag(TransactionStatus.Cancelled));
+        Assert.Contains(transaction.DomainEvents, e => e is TransactionCancelledDomainEvent c && c.OrderId == transaction.OrderId);
     }
 
     [Fact]

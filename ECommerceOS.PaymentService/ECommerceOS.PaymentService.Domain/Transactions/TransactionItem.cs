@@ -16,7 +16,8 @@ public class TransactionItem : BaseEntity<TransactionItemId>
         UserId sellerId,
         ProductId productId,
         TransactionId transactionId,
-        Money amount)
+        Money amount,
+        int quantity)
     {
         var id = new TransactionItemId(Guid.NewGuid());
         var transactionItem = new TransactionItem
@@ -25,7 +26,8 @@ public class TransactionItem : BaseEntity<TransactionItemId>
             TransactionId = transactionId,
             SellerId = sellerId,
             ProductId = productId,
-            Amount = amount
+            Amount = amount,
+            Quantity = quantity
         };
         
         return transactionItem;

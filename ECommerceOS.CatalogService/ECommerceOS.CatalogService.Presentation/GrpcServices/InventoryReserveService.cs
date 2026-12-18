@@ -10,21 +10,18 @@ public class InventoryReserveService(IMediator mediator) : Reserve.ReserveBase
         ReserveInventoryRequest request,
         ServerCallContext context)
     {
-        var idempotencyId = new Guid(request.IdempotentId);
-        var userId = new UserId(new Guid(request.UserId));
-        
-        var products = request.Items.ToDictionary(
-            item => new ProductId(Guid.Parse(item.ProductId)),
-            item => item.Quantity);
+        // The same product can be on several cart lines.
+        var products = request.Items
+            .GroupBy(item => new ProductId(Guid.Parse(item.ProductId)))
+            .ToDictionary(group => group.Key, group => group.Sum(item => item.Quantity));
 
         var command = new ReserveInventoryCommand
         {
-            ReserveProducts = products,
-            IdempotentCommandId = idempotencyId,
-            UserId = userId
+            OrderId = new OrderId(Guid.Parse(request.OrderId)),
+            ReserveProducts = products
         };
         
-        var result = await mediator.Send(command);
+        var result = await mediator.Send(command, context.CancellationToken);
 
         var response = new ReservationResponse
         {

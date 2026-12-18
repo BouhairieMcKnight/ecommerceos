@@ -1,7 +1,7 @@
 using ECommerceOS.PaymentService.Presentation.Transaction.Cancel;
 using ECommerceOS.PaymentService.Presentation.Transaction.GetById;
 using ECommerceOS.PaymentService.Presentation.Transaction.GetStatus;
-using ECommerceOS.PaymentService.Presentation.Transaction.StartTransaction;
+using ECommerceOS.PaymentService.Presentation.Transaction.Refund;
 
 namespace ECommerceOS.PaymentService.Presentation.Transaction;
 
@@ -13,10 +13,10 @@ public static class TransactionExtensions
     {
         var group = app.MapGroup(RoutePrefix);
 
-        group.MapCreateSessionEndpoint();
         group.MapGetByIdEndpoint();
         group.MapCancelEndpoint();
         group.MapGetStatusEndpoint();
+        group.MapRefundEndpoint();
         
         
         return group;

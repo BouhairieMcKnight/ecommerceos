@@ -50,4 +50,32 @@ public class TransactionRepository(PaymentDbContext dbContext) : ITransactionRep
         return await dbContext.Set<Transaction>()
             .AnyAsync(t => t.Id == transactionId && t.CustomerId == userId, cancellationToken);
     }
+
+    public async Task<IReadOnlyList<TransactionId>> GetTransactionsNeedingSettlementAsync(
+        int max,
+        CancellationToken cancellationToken = default)
+    {
+        return await dbContext.Set<Transaction>()
+            .AsNoTracking()
+            .Where(t => t.CapturedAmount > 0 &&
+                        t.SellerSettlements.Any(s =>
+                            (s.TransferId == null &&
+                             (s.Status == SettlementStatus.Pending || s.Status == SettlementStatus.Failed) &&
+                             s.NetAmount > s.AmountReversed) ||
+                            (s.TransferId != null && s.ReversalPending > 0)))
+            // Least recently attempted first, so a seller who stays restricted cannot starve the rest.
+            .OrderBy(t => t.ModifiedOn)
+            .Select(t => t.Id)
+            .Take(max)
+            .ToListAsync(cancellationToken);
+    }
+
+    public IQueryable<SellerSettlement> QuerySettlementsBySeller(UserId sellerId)
+    {
+        return dbContext.Set<Transaction>()
+            .AsNoTracking()
+            .SelectMany(t => t.SellerSettlements)
+            .Where(s => s.SellerId == sellerId)
+            .OrderByDescending(s => s.TransferredOn);
+    }
 }

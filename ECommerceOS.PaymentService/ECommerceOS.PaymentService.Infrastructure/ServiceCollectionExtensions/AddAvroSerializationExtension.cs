@@ -33,7 +33,8 @@ public static class AddAvroSerializationExtension
                 .AddType<TransactionFailed>(TransactionFailed._SCHEMA)
                 .AddType<TransactionConfirmed>(TransactionConfirmed._SCHEMA)
                 .AddType<TransactionRefunded>(TransactionRefunded._SCHEMA)
-                .AddType<TransactionRefundSubmitted>(TransactionRefundSubmitted._SCHEMA);
+                .AddType<TransactionRefundSubmitted>(TransactionRefundSubmitted._SCHEMA)
+                .AddType<TransactionCancelled>(TransactionCancelled._SCHEMA);
 
             return builder.Build();
         });

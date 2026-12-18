@@ -12,7 +12,7 @@ public class GetPaginatedOrdersQueryValidator : AbstractValidator<GetPaginatedOr
         RuleFor(q => q.UserId)
             .MustAsync(async (id, ct) =>
                 await orderRepository.VerifyUserOrderAsync(id!, ct))
-            .When(id => id is not null)
+            .When(q => q.UserId is not null)
             .WithMessage("No orders found under User Id");
     }
 }

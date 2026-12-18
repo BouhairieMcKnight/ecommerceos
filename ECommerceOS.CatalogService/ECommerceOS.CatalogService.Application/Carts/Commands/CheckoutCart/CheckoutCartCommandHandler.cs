@@ -12,7 +12,7 @@ public class CheckoutCartCommandHandler(
         var checkoutRequest = await cartRepository.GetCheckoutRequestAsync(request.CustomerId, cancellationToken);
         var result = await checkoutRequest
             .BindAsync(async r =>
-                await checkoutService.StartCheckoutAsync(request.CustomerId, r, cancellationToken));
+                await checkoutService.StartCheckoutAsync(request.IdempotentCommandId, request.CustomerId, r, cancellationToken));
 
         return result.Match(
             Result<string>.Success,

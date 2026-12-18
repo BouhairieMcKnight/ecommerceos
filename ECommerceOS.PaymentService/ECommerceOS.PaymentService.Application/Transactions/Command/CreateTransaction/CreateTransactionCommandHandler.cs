@@ -24,7 +24,7 @@ public class CreateTransactionCommandHandler(ITransactionRepository transactionR
         IEnumerable<TransactionLineItem> lineItems)
     {
         var errors = lineItems
-            .Select(item => transaction.AddTransactionItem(item.SellerId, item.ProductId, item.Cost))
+            .Select(item => transaction.AddTransactionItem(item.SellerId, item.ProductId, item.Cost, item.Quantity))
             .Where(result => !result.IsSuccess)
             .Select(result => result.Error).ToArray();
         

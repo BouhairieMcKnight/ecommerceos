@@ -17,6 +17,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ECommerceOS.PaymentService.Application\ECommerceOS.PaymentService.Application.csproj" />
     <ProjectReference Include="..\ECommerceOS.PaymentService.Domain\ECommerceOS.PaymentService.Domain.csproj" />
   </ItemGroup>
 </Project>

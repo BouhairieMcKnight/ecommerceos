@@ -138,6 +138,16 @@ public class Order : AggregateRoot<OrderId>, IAuditableEntity
 
     public Result<Order> CancelOrder()
     {
+        if (Status == OrderStatus.Cancelled)
+        {
+            return Result<Order>.Success(this);
+        }
+
+        if (Status == OrderStatus.Delivered || (_orderItems.Count > 0 && Completed))
+        {
+            return Result<Order>.Failure(OrderErrors.NotValidOperation(nameof(OrderStatus.Cancelled)));
+        }
+
         Status = OrderStatus.Cancelled;
         AddDomainEvent(OrderCancelDomainEvent.Create(
             Id,
@@ -149,6 +159,16 @@ public class Order : AggregateRoot<OrderId>, IAuditableEntity
 
     public Result<Order> ConfirmOrder(DateTimeOffset expectedDeliveryDate)
     {
+        if (Status == OrderStatus.Cancelled)
+        {
+            return Result<Order>.Failure(OrderErrors.NotValidOperation(nameof(OrderStatus.Delivering)));
+        }
+
+        if (Status is OrderStatus.Delivering or OrderStatus.Delivered)
+        {
+            return Result<Order>.Success(this);
+        }
+
         Status = OrderStatus.Delivering;
 
         var confirmed = OrderConfirmedDomainEvent.Create(

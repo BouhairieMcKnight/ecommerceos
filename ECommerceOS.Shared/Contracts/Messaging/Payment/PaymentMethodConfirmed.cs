@@ -35,11 +35,11 @@ public record PaymentMethodConfirmed : ISpecificRecord, IIntegrationEvent
     {
         return fieldPos switch
         {
-            0 => PaymentId.Value.ToString(),
+            0 => PaymentId?.Value.ToString(),
             1 => PaymentMethodId,
             2 => PaymentMethodType,
             3 => Version,
-            4 => CreatedAt.ToBinary(),
+            4 => CreatedAt,
             _ => throw new AvroRuntimeException("Bad index " + fieldPos + " in Get()")
         };
     }
@@ -48,14 +48,15 @@ public record PaymentMethodConfirmed : ISpecificRecord, IIntegrationEvent
     {
         switch (fieldPos)
         {
-            case 0: PaymentId = new PaymentId(Guid.Parse((string)fieldValue)); break;
+            case 0: PaymentId = new PaymentId(AvroUuid.Read(fieldValue!)); break;
             case 1: PaymentMethodId = (string)fieldValue; break;
             case 2: PaymentMethodType = (string)fieldValue; break;
             case 3: Version = (int)fieldValue; break;
-            case 4: CreatedAt = DateTime.FromBinary((long)fieldValue); break;
+            case 4: CreatedAt = AvroTimestamp.Read(fieldValue); break;
             default: throw new AvroRuntimeException("Bad index " + fieldPos + " in Put()");
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public Schema Schema => _SCHEMA;
 }

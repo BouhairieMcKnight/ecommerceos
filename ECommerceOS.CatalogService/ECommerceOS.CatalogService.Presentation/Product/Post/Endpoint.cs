@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using ECommerceOS.Shared.Auth;
+using ECommerceOS.Shared.RateLimiting;
 namespace ECommerceOS.CatalogService.Presentation.Product.Post;
 
 public static class Endpoint
@@ -6,7 +9,9 @@ public static class Endpoint
 
     public static RouteHandlerBuilder MapProductPostEndpoint(this RouteGroupBuilder groupBuilder)
     {
-        return groupBuilder.MapPost(Route, HandleAsync);
+        return groupBuilder.MapPost(Route, HandleAsync)
+            .RequireAuthorization(policy => policy.RequireRole(Roles.Seller, Roles.Admin))
+            .RequireRateLimiting(RateLimitPolicies.Uploads);
     }
 
     private static async Task<IResult> HandleAsync(

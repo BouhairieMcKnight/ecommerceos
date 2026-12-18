@@ -9,7 +9,7 @@ public record GetProductsQuery(
     int PageSize) 
     : IQuery<PaginatedList<GetProductsQueryResponse>>, ICachedQuery
 {
-    public string CacheKey => $"{SearchCategory}_{SearchTerm}_{SortColumn}_{SortOrder}";
+    public string CacheKey => $"{SearchCategory}_{SearchTerm}_{SortColumn}_{SortOrder}_{PageNumber}_{PageSize}";
     public string Tag => nameof(Product);
     public TimeSpan CacheDuration { get; } = TimeSpan.FromMinutes(30);
 }

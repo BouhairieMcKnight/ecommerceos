@@ -17,51 +17,49 @@ public class CreateProductCommandHandler(
                 quantity: request.Quantity));
             
         var result = await product
-            .BindAsync(async p => await GenerateSasUri(request.DirectImagesUpload, request.ProductName, blobService, cancellationToken))
-            .Bind(uri => UploadImageNames(request.DirectImagesUpload, uri, request.Filenames, product.Value!))
+            .BindAsync(async p => await CreateUploadTargetsAsync(request.DirectImagesUpload, p, request.Filenames, blobService, cancellationToken))
+            .Bind(targets => AttachImages(targets, product.Value!))
             .TapAsync(async o => await catalogRepository.AddAsync(o.Product, cancellationToken));
-        
+
         return result.Match(
             success => Result<CreateProductCommandResponse>
-                    .Success(CreateProductCommandResponse.Create(success.Product.Id, success.Uri)), 
+                    .Success(CreateProductCommandResponse.Create(success.Product.Id, success.Targets)),
                 Result<CreateProductCommandResponse>.Failure);
     }
 
-    private static async Task<Result<string>> GenerateSasUri(
-        bool direct, string name, IBlobService blobService, CancellationToken cancellationToken)
+    /// <summary>
+    /// "Direct" means the images are sent to the upload endpoint afterwards, so no presigned targets are needed.
+    /// Otherwise the client uploads straight to storage with the returned presigned URLs.
+    /// </summary>
+    private static async Task<Result<IReadOnlyList<ImageUploadTarget>>> CreateUploadTargetsAsync(
+        bool direct, Product product, List<string> filenames, IBlobService blobService, CancellationToken cancellationToken)
     {
-        if (direct)
+        if (direct || filenames.Count == 0)
         {
-            return Result<string>.Success(string.Empty);
+            return Result<IReadOnlyList<ImageUploadTarget>>.Success([]);
         }
-        
-        var uri = await blobService.GenerateSasUri(name, cancellationToken);
 
-        if (string.IsNullOrEmpty(uri))
-        {
-            return Result<string>.Failure(Error.Failure("Generating Uri", "Could not generate SasUri"));
-        }
-        
-        return Result<string>.Success(uri);
+        var targets = await blobService.CreateUploadTargetsAsync(product.Id.ToString(), filenames, cancellationToken);
+
+        return targets.Count == filenames.Count
+            ? Result<IReadOnlyList<ImageUploadTarget>>.Success(targets)
+            : Result<IReadOnlyList<ImageUploadTarget>>.Failure(
+                Error.Failure("Images.UploadTargets", "Could not create image upload URLs"));
     }
 
-    private static Result<(Product Product, string Uri)> UploadImageNames(bool direct, string uri, List<string> filenames, Product product)
+    private static Result<(Product Product, IReadOnlyList<ImageUploadTarget> Targets)> AttachImages(
+        IReadOnlyList<ImageUploadTarget> targets, Product product)
     {
-        if (direct)
-        {
-            return Result<(Product, string)>.Success((product, uri));
-        }
-        
-        var errors = filenames.Select(name => product.UploadImage(uri + "/" + name))
+        var errors = targets.Select(target => product.UploadImage(target.PublicUrl))
             .Where(result => !result.IsSuccess)
             .Select(result => result.Error!)
             .ToArray();
 
         if (errors.Any())
         {
-            return Result<(Product, string)>.Failure(errors);
+            return Result<(Product, IReadOnlyList<ImageUploadTarget>)>.Failure(errors);
         }
-        
-        return Result<(Product, string)>.Success((product, uri));
+
+        return Result<(Product, IReadOnlyList<ImageUploadTarget>)>.Success((product, targets));
     }
 }

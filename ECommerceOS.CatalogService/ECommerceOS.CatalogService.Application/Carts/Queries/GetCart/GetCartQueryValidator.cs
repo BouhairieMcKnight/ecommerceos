@@ -12,7 +12,7 @@ public class GetCartQueryValidator : AbstractValidator<GetCartQuery>
         RuleFor(q => q.UserId)
             .NotNull()
             .MustAsync(async (id, ct) => await cartRepository.VerifyUserAsync(id, ct))
-            .When(id => id is not null)
+            .When(q => q.UserId is not null)
             .WithMessage("User's cart not found");
     }
 }

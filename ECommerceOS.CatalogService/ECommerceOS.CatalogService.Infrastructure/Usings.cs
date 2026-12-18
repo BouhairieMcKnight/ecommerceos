@@ -7,7 +7,6 @@ global using ECommerceOS.CatalogService.Domain.Products;
 global using ECommerceOS.Shared.Entity;
 global using System.Text.Json;
 global using ECommerceOS.Shared.ValueObjects;
-global using Azure.Storage.Blobs;
 global using ECommerceOS.Shared.Result;
 global using Microsoft.EntityFrameworkCore.ChangeTracking;
 global using Microsoft.EntityFrameworkCore.Diagnostics;

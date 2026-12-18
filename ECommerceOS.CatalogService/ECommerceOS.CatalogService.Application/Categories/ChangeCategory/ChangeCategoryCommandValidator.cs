@@ -14,7 +14,7 @@ public class ChangeCategoryCommandValidator : AbstractValidator<ChangeCategoryCo
             .NotEmpty()
             .NotNull()
             .MustAsync(async (newTitle, ct) =>
-                await categoryRepository.VerifyCategoryNameAsync(newTitle, ct))
-            .WithMessage("Ne category title cannot be empty and must not already exist");
+                !await categoryRepository.VerifyCategoryNameAsync(newTitle, ct))
+            .WithMessage("New category title cannot be empty and must not already exist");
     }
 }

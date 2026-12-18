@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Builder;
+using ECommerceOS.Shared.RateLimiting;
 using ECommerceOS.PaymentService.Application.Payments.Command.InitializePayment;
 using ECommerceOS.PaymentService.Presentation.Http;
 
@@ -10,7 +12,7 @@ public static class Endpoint
 
     public static RouteHandlerBuilder MapInitializePaymentEndpoint(this RouteGroupBuilder groupBuilder)
     {
-        return groupBuilder.MapPost(Route, HandleAsync);
+        return groupBuilder.MapPost(Route, HandleAsync).RequireRateLimiting(RateLimitPolicies.Payments);
     }
 
     private static async Task<IResult> HandleAsync(

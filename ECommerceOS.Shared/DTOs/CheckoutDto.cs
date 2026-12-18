@@ -1,3 +1,4 @@
+using ECommerceOS.Shared.Contracts.Messaging;
 using Avro;
 using Avro.Specific;
 using ECommerceOS.Shared.ValueObjects;
@@ -37,12 +38,12 @@ public record CheckoutDto : ISpecificRecord
     {
         return fieldPos switch
         {
-            0 => ProductId.Value.ToString(),
-            1 => SellerId.Value.ToString(),
+            0 => ProductId?.Value.ToString(),
+            1 => SellerId?.Value.ToString(),
             2 => ImageUrl,
             3 => Name,
             4 => Description,
-            5 => Cost.ToString(),
+            5 => Cost?.ToString(),
             6 => Quantity,
             _ => throw new AvroRuntimeException("Bad index " + fieldPos + " in Get()")
         };
@@ -52,8 +53,8 @@ public record CheckoutDto : ISpecificRecord
     {
         switch (fieldPos)
         {
-            case 0: ProductId = new ProductId(Guid.Parse((string)fieldValue)); break;
-            case 1: SellerId = new UserId(Guid.Parse((string)fieldValue)); break;
+            case 0: ProductId = new ProductId(AvroUuid.Read(fieldValue!)); break;
+            case 1: SellerId = new UserId(AvroUuid.Read(fieldValue!)); break;
             case 2: ImageUrl = (string)fieldValue; break;
             case 3: Name = (string)fieldValue; break;
             case 4: Description = (string)fieldValue; break;
@@ -63,5 +64,6 @@ public record CheckoutDto : ISpecificRecord
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public Schema Schema => _schema;
 }

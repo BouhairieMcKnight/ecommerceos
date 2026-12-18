@@ -1,14 +1,14 @@
+using ECommerceOS.Shared.Idempotency;
+using ECommerceOS.Shared.Resilience;
 using Confluent.SchemaRegistry;
 using Confluent.SchemaRegistry.Serdes;
-using ECommerceOS.CatalogService.Infrastructure.Auth;
 using ECommerceOS.CatalogService.Infrastructure.CatalogServices;
-using ECommerceOS.CatalogService.Infrastructure.EmailService;
 using ECommerceOS.CatalogService.Infrastructure.External;
+using ECommerceOS.CatalogService.Infrastructure.Images;
 using ECommerceOS.CatalogService.Infrastructure.IServiceCollectionExtensions;
 using ECommerceOS.CheckoutService;
 using ECommerceOS.Shared.Contracts.Messaging.Catalog;
 using Microsoft.AspNetCore.Builder;
-using Microsoft.AspNetCore.Identity.UI.Services;
 using Quartz;
 
 namespace ECommerceOS.CatalogService.Infrastructure;
@@ -44,21 +44,31 @@ public static class DependencyInjection
                         .WithSimpleSchedule(schedule =>
                             schedule.WithIntervalInSeconds(10)
                                 .RepeatForever()));
+
+            // The schedule is not stored, so it also runs shortly after every start.
+            var cleanupJobKey = new JobKey(nameof(IdempotencyCleanupJob));
+            configure
+                .AddJob<IdempotencyCleanupJob>(cleanupJobKey)
+                .AddTrigger(trigger =>
+                    trigger.ForJob(cleanupJobKey)
+                        .StartAt(DateBuilder.FutureDate(1, IntervalUnit.Minute))
+                        .WithSimpleSchedule(schedule =>
+                            schedule.WithIntervalInHours(24)
+                                .RepeatForever()));
         });
         builder.Services.AddQuartzHostedService();
         
         builder.Services.AddScoped<IIdempotencyService, IdempotencyService>();
         builder.Services.AddScoped<ICacheService, CacheService>();
         builder.Services.AddScoped<ICartService, InventoryService>();
+        builder.Services.AddScoped<IInventoryReservations, InventoryReservations>();
         builder.Services.AddScoped<ISkuService, SkuService>();
-        builder.Services.AddScoped<IBlobService, BlobService>();
-        builder.Services.ConfigureOptions<JwtOptionsSetup>();
-        builder.Services.ConfigureOptions<JwtBearerOptionsSetup>();
-        builder.AddAzureBlobServiceClient("blobs");
+        builder.AddS3ImageStorage();
 
         builder.AddRedisDistributedCache("cache");
         builder.Services.AddFusionCache()
-            .WithStackExchangeRedisBackplane();
+            .WithStackExchangeRedisBackplane(options =>
+                options.Configuration = builder.Configuration.GetConnectionString("cache"));
         builder.Services.AddSession(options =>
         {
             options.IdleTimeout = TimeSpan.FromMinutes(30);
@@ -69,11 +79,11 @@ public static class DependencyInjection
         builder.Services.AddGrpcClient<Checkout.CheckoutClient>("checkout",static options =>
         {
             options.Address = new Uri("https+http://paymentservice");
-        });
+        })
+        // Exponential backoff on Unavailable plus a default deadline (Grpc:Retry).
+        .AddGrpcRetryPolicy();
 
         builder.Services.AddScoped<ICheckoutCartService, CheckoutCartService>();
         
-        builder.Services.AddOptions<SmtpClientOptions>().Bind(builder.Configuration.GetSection(nameof(SmtpClientOptions)));
-        builder.Services.AddTransient<IEmailSender, EmailSender>();
     }
 }

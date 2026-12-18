@@ -6,6 +6,7 @@ namespace ECommerceOS.CatalogService.Infrastructure.External;
 public class CheckoutCartService(GrpcClientFactory factory) : ICheckoutCartService
 {
     public async Task<Result<string>> StartCheckoutAsync(
+        Guid requestId,
         UserId customerId,
         List<CheckoutRequestModel> items,
         CancellationToken cancellationToken = default)
@@ -19,15 +20,17 @@ public class CheckoutCartService(GrpcClientFactory factory) : ICheckoutCartServi
 
         var request = new GetCheckoutRequest
         {
-            IdempotentId = Guid.NewGuid().ToString(),
+            IdempotentId = requestId.ToString(),
             UserId = customerId.Value.ToString(),
             Items = { items }
         };
 
         var response = await client.GetCheckoutSessionAsync(request, cancellationToken: cancellationToken);
 
-        return response?.ClientSecret is null ?
-            Result<string>.Failure(ProductErrors.NotFound) : 
+        // Protobuf strings are never null: a failed checkout has an empty secret and an error.
+        return string.IsNullOrEmpty(response.ClientSecret) ?
+            Result<string>.Failure(ProductErrors.OperationConflict("Checkout.Failed",
+                string.IsNullOrEmpty(response.Error) ? "Checkout could not be started" : response.Error)) :
             Result<string>.Success(response.ClientSecret);
     }
 }

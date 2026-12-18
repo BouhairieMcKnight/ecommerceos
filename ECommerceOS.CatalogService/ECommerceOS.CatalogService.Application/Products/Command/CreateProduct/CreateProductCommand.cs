@@ -10,10 +10,14 @@ public record CreateProductCommand(
     List<string> Filenames
 ) : ICommand<CreateProductCommandResponse>;
 
-public record CreateProductCommandResponse(ProductId ProductId, string UploadUri)
+/// <param name="ImageUploads">
+/// One presigned upload per requested file name: PUT the image to <c>UploadUrl</c>;
+/// the product already references <c>PublicUrl</c>. Empty when images are uploaded through the API instead.
+/// </param>
+public record CreateProductCommandResponse(ProductId ProductId, IReadOnlyList<ImageUploadTarget> ImageUploads)
 {
-    public static CreateProductCommandResponse Create(ProductId productId, string directImagesUpload)
+    public static CreateProductCommandResponse Create(ProductId productId, IReadOnlyList<ImageUploadTarget> imageUploads)
     {
-        return new(productId, directImagesUpload);
+        return new(productId, imageUploads);
     }
 };

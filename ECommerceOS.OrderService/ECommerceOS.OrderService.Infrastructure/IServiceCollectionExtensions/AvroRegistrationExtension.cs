@@ -33,7 +33,8 @@ public static class AvroRegistrationExtensions
                 .AddType<InventoryReserveFailed>(InventoryReserveFailed._SCHEMA)
                 .AddType<OrderSubmitted>(OrderSubmitted._SCHEMA)
                 .AddType<OrderConfirmed>(OrderConfirmed._SCHEMA)
-                .AddType<OrderCancelled>(OrderCancelled._SCHEMA);
+                .AddType<OrderCancelled>(OrderCancelled._SCHEMA)
+                .AddType<OrderFailed>(OrderFailed._SCHEMA);
 
             return builder.Build();
         });

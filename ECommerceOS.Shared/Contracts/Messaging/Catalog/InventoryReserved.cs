@@ -34,10 +34,10 @@ public record InventoryReserved : ISpecificRecord, IIntegrationEvent
     {
         return fieldPos switch
         {
-            0 => CartId.Value.ToString(),
-            1 => OrderId.Value.ToString(),
+            0 => CartId?.Value.ToString(),
+            1 => OrderId?.Value.ToString(),
             2 => Version,
-            3 => CreatedAt.ToBinary(),
+            3 => CreatedAt,
             _ => throw new AvroRuntimeException("Bad index " + fieldPos + " in Get()")
         };
     }
@@ -46,13 +46,14 @@ public record InventoryReserved : ISpecificRecord, IIntegrationEvent
     {
         switch (fieldPos)
         {
-            case 0: CartId = new CartId(Guid.Parse((string)fieldValue)); break;
-            case 1: OrderId = new OrderId(Guid.Parse((string)fieldValue)); break;
+            case 0: CartId = new CartId(AvroUuid.Read(fieldValue!)); break;
+            case 1: OrderId = new OrderId(AvroUuid.Read(fieldValue!)); break;
             case 2: Version = (int)fieldValue; break;
-            case 3: CreatedAt = DateTime.FromBinary((long)fieldValue); break;
+            case 3: CreatedAt = AvroTimestamp.Read(fieldValue); break;
             default: throw new AvroRuntimeException("Bad index " + fieldPos + " in Put()");
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public Schema Schema => _SCHEMA;
 }

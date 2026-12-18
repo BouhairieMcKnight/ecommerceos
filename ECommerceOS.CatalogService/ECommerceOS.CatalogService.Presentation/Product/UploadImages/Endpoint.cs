@@ -1,3 +1,6 @@
+using Microsoft.AspNetCore.Builder;
+using ECommerceOS.Shared.Auth;
+using ECommerceOS.Shared.RateLimiting;
 using ECommerceOS.CatalogService.Application.Products.Command.UploadProductImages;
 using ECommerceOS.Shared.Result;
 
@@ -9,37 +12,37 @@ public static class Endpoint
 
     public static RouteHandlerBuilder MapPutImagesEndpoint(this RouteGroupBuilder groupBuilder)
     {
-        return groupBuilder.MapPut(Route, HandleAsync);
+        return groupBuilder.MapPut(Route, HandleAsync)
+            .RequireAuthorization(policy => policy.RequireRole(Roles.Seller, Roles.Admin))
+            // Form posts need this unless antiforgery is set up. Requests carry a bearer token, not a cookie.
+            .DisableAntiforgery()
+            .RequireRateLimiting(RateLimitPolicies.Uploads);
     }
     
     private static async Task<IResult> HandleAsync(
         HttpContext httpContext,
         [FromHeader(Name = "X-Idempotency-Key")] string requestId,
-        [FromForm] UploadImagesRequest request,
+        [FromForm] Guid productId,
+        IFormCollection form,
         [FromServices] ISender sender,
         CancellationToken cancellationToken = default)
     {
-        if (!Guid.TryParse(requestId, out Guid idempotencyId) || request.Files.Count == 0)
+        if (!Guid.TryParse(requestId, out Guid idempotencyId) || form.Files.Count == 0)
         {
             return Results.BadRequest();
         }
 
         var command = new UploadProductImagesCommand(
             IdempotentCommandId: idempotencyId,
-            Files: request.Files,
-            ImageNames: request.ImageNames,
-            ProductId: request.ProductId
+            Files: form.Files,
+            ImageNames: form["imageNames"].OfType<string>().ToList(),
+            ProductId: new ProductId(productId),
+            UserId: httpContext.GetUserId(),
+            IsAdmin: httpContext.User.IsInRole(Roles.Admin)
         );
         
         var result = await sender.Send(command, cancellationToken);
 
         return result.IsSuccess ? Results.NoContent() : result.ToProblemDetails();
-    }
-
-    public sealed class UploadImagesRequest
-    {
-        public ProductId ProductId { get; init; } = new(Guid.Empty);
-        public List<string> ImageNames { get; init; } = [];
-        public List<IFormFile> Files { get; init; } = [];
     }
 }

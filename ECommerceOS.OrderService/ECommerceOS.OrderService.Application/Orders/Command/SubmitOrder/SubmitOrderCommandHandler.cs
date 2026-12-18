@@ -4,6 +4,13 @@ public class SubmitOrderCommandHandler(IOrderRepository orderRepository) : IComm
 {
     public async Task<Result> Handle(SubmitOrderCommand request, CancellationToken cancellationToken)
     {
+        // The message that creates an order can be delivered again.
+        var existing = await orderRepository.GetByIdAsync(request.OrderId, cancellationToken);
+        if (existing.IsSuccess)
+        {
+            return Result.Success();
+        }
+
         var creation = Order.Create(
             request.ShippingAddress,
             request.CustomerId,

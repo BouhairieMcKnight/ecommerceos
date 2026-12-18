@@ -3,45 +3,50 @@ using ECommerceOS.CatalogService.Domain.Carts;
 namespace ECommerceOS.CatalogService.Application.Carts.Commands.AddCartItem;
 
 public class AddCartItemCommandHandler(
-    ICartRepository cartRepository)
-    : ICommandHandler<AddCartItemCommand, Cart>
+    ICartRepository cartRepository,
+    ICatalogRepository catalogRepository)
+    : ICommandHandler<AddCartItemCommand, CartResponse>
 {
-    public async Task<Result<Cart>> Handle(AddCartItemCommand request, CancellationToken cancellationToken)
+    public async Task<Result<CartResponse>> Handle(AddCartItemCommand request, CancellationToken cancellationToken)
     {
         if (request.UserId is null)
         {
-            return Result<Cart>.Failure(Error.Validation("Cart.UserId", "User Id is required"));
+            return Result<CartResponse>.Failure(Error.Validation("Cart.UserId", "User Id is required"));
         }
 
-        var cart = await cartRepository.GetByUserIdAsync(request.UserId, cancellationToken);
-        if (!cart.IsSuccess)
+        var loaded = await catalogRepository.GetByIdAsync(request.ProductId, cancellationToken);
+        if (!loaded.IsSuccess)
         {
-            var created = Cart.Create(request.UserId);
-            var inserted = await created.Bind(c => c.AddItem(
-                    request.ProductId,
-                    request.Price,
-                    request.ImageUrl,
-                    request.Quantity,
-                    request.Description,
-                    request.Name))
-                .TapAsync(async c => await cartRepository.AddAsync(c, cancellationToken));
-
-            return inserted.Match(
-                Result<Cart>.Success,
-                Result<Cart>.Failure);
+            return Result<CartResponse>.Failure(loaded.Error!);
         }
 
-        var result = await cart.Bind(c => c.AddItem(
-                request.ProductId,
-                request.Price,
+        var product = loaded.Value!;
+        var cart = await cartRepository.GetByUserIdAsync(request.UserId, cancellationToken);
+        var isNew = !cart.IsSuccess;
+
+        var result = await (isNew ? Cart.Create(request.UserId) : cart)
+            .Bind(c => c.AddItem(
+                product.Id,
+                product.Price,
                 request.ImageUrl,
                 request.Quantity,
-                request.Description,
-                request.Name))
-            .TapAsync(async c => await cartRepository.UpdateAsync(c, cancellationToken));
+                product.Description,
+                product.Name,
+                product.SellerId))
+            .TapAsync(async c =>
+            {
+                if (isNew)
+                {
+                    await cartRepository.AddAsync(c, cancellationToken);
+                }
+                else
+                {
+                    await cartRepository.UpdateAsync(c, cancellationToken);
+                }
+            });
 
         return result.Match(
-            Result<Cart>.Success,
-            Result<Cart>.Failure);
+            c => Result<CartResponse>.Success(CartResponse.From(c)),
+            Result<CartResponse>.Failure);
     }
 }

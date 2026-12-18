@@ -6,4 +6,7 @@ public record StartTransactionCommand(
     Guid IdempotentCommandId,
     UserId? UserId,
     IEnumerable<CheckoutDto> CheckoutDtos) 
-    : ICommand<string>, IIdempotentCommand;
+    : ICommand<string>, IIdempotentCommand
+{
+    public UserId? IdempotencyOwner => UserId;
+}

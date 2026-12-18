@@ -36,6 +36,10 @@ public class CheckoutService(ISender sender) : Checkout.CheckoutBase
         {
             output.ClientSecret = result.Value;
         }
+        else
+        {
+            output.Error = result.Error?.Description ?? "Checkout could not be started";
+        }
         
         return output;
     }

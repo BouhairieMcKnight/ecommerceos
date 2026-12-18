@@ -3,33 +3,10 @@ namespace ECommerceOS.PaymentService.Infrastructure.External.StripeGateway;
 public class StripePaymentService(
     SetupIntentService setupService,
     CustomerService customerService,
+    StripeCustomers customers,
     PaymentDbContext dbContext,
     PaymentMethodService paymentMethodService) : IPaymentService
 {
-    public async Task<string> RegisterCustomerAsync(
-        UserId userId, string email, string name, CancellationToken cancellationToken = default)
-    {
-        var customerOptions = new CustomerCreateOptions
-        {
-            Email = email,
-            Name = name,
-            Metadata = new Dictionary<string, string>
-            {
-                ["UserId"] = userId.Value.ToString("N")
-            }
-        };
-        
-        var customer = await customerService.CreateAsync(customerOptions, cancellationToken: cancellationToken);
-        
-        var account = StripeAccount.Create(userId, customer.Id);
-        
-        await dbContext.Set<StripeAccount>()
-            .AddAsync(account, cancellationToken);
-        
-        await dbContext.SaveChangesAsync(cancellationToken);
-        return customer.Id;
-    }
-
     public async Task<Result> DeletePaymentAsync(PaymentId paymentId, CancellationToken cancellationToken = default)
     {
         var metadata = await dbContext.Set<PaymentMetadata>()
@@ -52,11 +29,7 @@ public class StripePaymentService(
         string paymentMethod,
         CancellationToken cancellationToken = default)
     {
-        var customerId =
-            await dbContext.Set<StripeAccount>()
-                .Where(a => a.UserId == userId)
-                .Select(u => u.AccountId)
-                .FirstOrDefaultAsync(cancellationToken);
+        var customerId = await customers.GetOrCreateAsync(userId, cancellationToken);
         
         var customer = await customerService.GetAsync(customerId, cancellationToken: cancellationToken);
         
@@ -72,16 +45,56 @@ public class StripePaymentService(
         return paymentMethods.Select(p => p.Id).ToList();
     }
 
+    /// <summary>
+    /// Records a Stripe payment method as one of the buyer's payment methods, if it is not recorded yet.
+    /// Returns the buyer-facing <see cref="PaymentId"/>.
+    /// </summary>
+    public async Task<PaymentId> SavePaymentMethodAsync(
+        UserId userId,
+        string paymentMethodId,
+        string? stripeCustomerId,
+        CancellationToken cancellationToken = default)
+    {
+        var existing = await dbContext.Set<PaymentMetadata>()
+            .AsNoTracking()
+            .Where(p => p.Id == paymentMethodId)
+            .Select(p => p.PaymentId)
+            .FirstOrDefaultAsync(cancellationToken);
+
+        if (existing is not null)
+        {
+            return existing;
+        }
+
+        var paymentMethod = await paymentMethodService.GetAsync(paymentMethodId, cancellationToken: cancellationToken);
+        var customerId = stripeCustomerId ?? paymentMethod.CustomerId ?? await dbContext.Set<StripeAccount>()
+            .AsNoTracking()
+            .Where(a => a.UserId == userId)
+            .Select(a => a.AccountId)
+            .FirstOrDefaultAsync(cancellationToken) ?? string.Empty;
+
+        var paymentId = new PaymentId(Guid.NewGuid());
+        var metadata = StripePaymentMetadata.Create(paymentMethodId, customerId, paymentId, paymentMethod.Type);
+        var payment = Payment.Create(userId, metadata, paymentId)
+            .Bind(p => p.ChangePaymentStatus(nameof(PaymentStatus.Validated)));
+
+        if (!payment.IsSuccess)
+        {
+            throw new InvalidOperationException($"Payment method {paymentMethodId} could not be recorded.");
+        }
+
+        await dbContext.Set<Payment>().AddAsync(payment.Value!, cancellationToken);
+        await dbContext.SaveChangesAsync(cancellationToken);
+
+        return paymentId;
+    }
+
     public async Task<Result<string>> RegisterPaymentMethodAsync(
         UserId userId,
         string paymentMethodType,
         CancellationToken cancellationToken = default)
     {
-        var customerId = await dbContext.Set<StripeAccount>()
-            .AsNoTracking()
-            .Where(a => a.UserId == userId)
-            .Select(u => u.AccountId)
-            .FirstOrDefaultAsync(cancellationToken);
+        var customerId = await customers.GetOrCreateAsync(userId, cancellationToken);
         
         var options = new SetupIntentCreateOptions
         {

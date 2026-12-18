@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Builder;
+using ECommerceOS.Shared.RateLimiting;
 using ECommerceOS.PaymentService.Application.Payments.Command.RemovePaymentMethod;
 using ECommerceOS.PaymentService.Application.Transactions.Command.CancelTransaction;
 using ECommerceOS.PaymentService.Presentation.Http;
@@ -12,7 +14,7 @@ public static class Endpoint
 
     public static RouteHandlerBuilder MapDeleteEndpoint(this RouteGroupBuilder groupBuilder)
     {
-        return groupBuilder.MapDelete(Route, HandleAsync);
+        return groupBuilder.MapDelete(Route, HandleAsync).RequireRateLimiting(RateLimitPolicies.Payments);
     }
 
     private static async Task<IResult> HandleAsync(

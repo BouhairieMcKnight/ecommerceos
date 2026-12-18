@@ -18,6 +18,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="..\ECommerceOS.CatalogService.Application\ECommerceOS.CatalogService.Application.csproj" />
     <ProjectReference Include="..\ECommerceOS.CatalogService.Domain\ECommerceOS.CatalogService.Domain.csproj" />
   </ItemGroup>
 </Project>

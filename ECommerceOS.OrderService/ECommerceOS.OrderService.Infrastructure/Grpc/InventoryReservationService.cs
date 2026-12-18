@@ -21,7 +21,9 @@ public class InventoryReservationService(GrpcClientFactory factory)
 
         var request = new ReserveInventoryRequest
         {
-            IdempotentId = Guid.NewGuid().ToString(),
+            // The catalog reserves once per order, so a retry is safe.
+            IdempotentId = orderId.Value.ToString(),
+            OrderId = orderId.Value.ToString(),
             UserId = userId.Value.ToString(),
             Items = { repeatedItems }
         };

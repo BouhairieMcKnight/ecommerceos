@@ -1,12 +1,8 @@
 namespace ECommerceOS.CatalogService.Application.Products.Command.ReserveInventory;
 
-public class ReserveInventoryCommandHandler(ICatalogRepository catalogRepository)
+public class ReserveInventoryCommandHandler(IInventoryReservations reservations)
     : ICommandHandler<ReserveInventoryCommand>
 {
-    public async Task<Result> Handle(ReserveInventoryCommand request, CancellationToken cancellationToken)
-    {
-        var result = await catalogRepository.ReserveInventoryAsync(request.ReserveProducts, cancellationToken);
-
-        return result;
-    }
+    public Task<Result> Handle(ReserveInventoryCommand request, CancellationToken cancellationToken) =>
+        reservations.ReserveAsync(request.OrderId, request.ReserveProducts, cancellationToken);
 }

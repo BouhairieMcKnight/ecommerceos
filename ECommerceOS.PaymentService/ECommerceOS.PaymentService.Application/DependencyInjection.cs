@@ -1,4 +1,6 @@
+using ECommerceOS.Shared.Idempotency;
 using ECommerceOS.PaymentService.Application.Common.Behaviors;
+using ECommerceOS.PaymentService.Application.Transactions.Services;
 using Microsoft.Extensions.DependencyInjection;
 
 namespace ECommerceOS.PaymentService.Application;
@@ -12,9 +14,10 @@ public static class DependencyInjection
         {
             config.RegisterServicesFromAssemblyContaining(typeof(DependencyInjection));
             config.AddOpenBehavior(typeof(LoggingBehavior<,>));
+            config.AddOpenBehavior(typeof(IdempotencyBehavior<,>));
             config.AddOpenBehavior(typeof(ValidationBehavior<,>));
             config.AddOpenBehavior(typeof(QueryCachingBehavior<,>));
-            config.AddOpenBehavior(typeof(IdempotencyBehavior<,>));
         });
+        services.AddScoped<SettlementExecutor>();
     }
 }

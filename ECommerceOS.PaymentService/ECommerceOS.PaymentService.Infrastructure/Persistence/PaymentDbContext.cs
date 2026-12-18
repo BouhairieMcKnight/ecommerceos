@@ -11,6 +11,7 @@ public class PaymentDbContext(DbContextOptions<PaymentDbContext> options) : DbCo
     public DbSet<PaymentMetadata> PaymentMetadata { get; set; }
     public DbSet<TransactionMetadata> TransactionMetadata { get; set; }
     public DbSet<IdempotentRequest> IdempotentRequests { get; set; }
+    public DbSet<ECommerceOS.PaymentService.Domain.Sellers.SellerAccount> SellerAccounts => Set<ECommerceOS.PaymentService.Domain.Sellers.SellerAccount>();
 
     static PaymentDbContext()
     {
@@ -30,6 +31,7 @@ public class PaymentDbContext(DbContextOptions<PaymentDbContext> options) : DbCo
             builder.Property(x => x.Attempts).HasColumnName("attempts");
             builder.Property(x => x.Error).HasColumnName("error");
             builder.Property(x => x.ProcessedOn).HasColumnName("processed_on");
+            builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
             builder.Property(x => x.CreatedAt).HasColumnName("created_at");
         });
 
@@ -56,6 +58,8 @@ public class PaymentDbContext(DbContextOptions<PaymentDbContext> options) : DbCo
                 .IsRequired();
             builder.Property(x => x.CreatedOnUtc)
                 .HasColumnName("created_on_utc");
+            builder.Property(x => x.Response)
+                .HasColumnName("response");
         });
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(PaymentDbContext).Assembly);
     }

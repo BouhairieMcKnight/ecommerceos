@@ -1,7 +1,14 @@
+using ECommerceOS.PaymentService.Infrastructure.Idempotency;
+using ECommerceOS.PaymentService.Infrastructure.Persistence.Data.Configurations;
+using ECommerceOS.Shared.Contracts.Messaging;
+using Microsoft.EntityFrameworkCore;
+
 namespace ECommerceOS.PaymentService.Infrastructure.Persistence;
 
 internal sealed class MigrationService(
     IServiceProvider serviceProvider,
+    IHostEnvironment environment,
+    IConfiguration configuration,
     ILogger<MigrationService> logger
 ) : IHostedService
 {
@@ -14,8 +21,20 @@ internal sealed class MigrationService(
 
         try
         {
-            context.Database.EnsureDeleted();
+            // Recreating the schema is a local-development convenience only: outside Development
+            // this would wipe production data on every container restart.
+            if (ResetOnStartup)
+            {
+                context.Database.EnsureDeleted();
+            }
+
             context.Database.EnsureCreated();
+            // EnsureCreated leaves existing tables alone, so add columns introduced since the table was created.
+            var nextAttemptColumn = context.Model.FindEntityType(typeof(OutboxMessage))!
+                .FindProperty(nameof(OutboxMessage.NextAttemptAt))!.GetColumnType();
+            await context.Database.ExecuteSqlRawAsync(OutboxRetryPolicy.EnsureColumnSql(nextAttemptColumn), cancellationToken);
+            await context.Database.ExecuteSqlRawAsync(IdempotencyService.EnsureResponseColumnSql, cancellationToken);
+            await context.Database.ExecuteSqlRawAsync(CheckoutStateConfiguration.EnsureTableSql, cancellationToken);
         }
         catch (Exception ex)
         {
@@ -26,6 +45,9 @@ internal sealed class MigrationService(
 
         logger.LogInformation("Database migrations applied.");
     }
+
+    private bool ResetOnStartup =>
+        environment.IsDevelopment() && configuration.GetValue("Database:ResetOnStartup", true);
 
     public Task StopAsync(CancellationToken cancellationToken)
     {

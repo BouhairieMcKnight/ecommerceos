@@ -1,15 +1,16 @@
 using System.ComponentModel.DataAnnotations;
-using System.ComponentModel.DataAnnotations.Schema;
 
 namespace ECommerceOS.CatalogService.Domain.Products;
 
 public class Product : AggregateRoot<ProductId>, IAuditableEntity
 {
-    private readonly HashSet<string> _imageUrls = [];
+    private readonly List<ProductImage> _images = [];
     private readonly HashSet<ProductCategory>  _productCategories = [];
     public IEnumerable<ProductCategory> ProductCategories => _productCategories.AsReadOnly();
-    [NotMapped]
-    public IEnumerable<string> ImageUrls => _imageUrls.AsReadOnly();
+    public IReadOnlyList<ProductImage> Images => _images.AsReadOnly();
+
+    /// <summary>In the order they were added; images that are not saved yet come last.</summary>
+    public IEnumerable<string> ImageUrls => _images.OrderBy(i => i.Id == 0).ThenBy(i => i.Id).Select(i => i.Url);
     
     [MaxLength(100)]
     public string Description { get; private set; }
@@ -57,16 +58,13 @@ public class Product : AggregateRoot<ProductId>, IAuditableEntity
 
     public Result UploadImage(string? imageUrl)
     {
-        if (string.IsNullOrWhiteSpace(imageUrl))
+        if (string.IsNullOrWhiteSpace(imageUrl) || _images.Any(i => i.Url == imageUrl))
         {
             return Result.Failure(ProductErrors.NotValidProduct);
         }
-        
-        var result = _imageUrls.Add(imageUrl);
-        
-        return result ?
-            Result.Success()
-            : Result.Failure(ProductErrors.NotValidProduct);
+
+        _images.Add(new ProductImage(imageUrl));
+        return Result.Success();
     }
 
     public Result<Product> DeleteProduct()

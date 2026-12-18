@@ -8,7 +8,9 @@ public enum TransactionStatus
     Completed = 1 << 2,
     Refunding = 1 << 3,
     Refunded = 1 << 4,
-    Cancelled = 1 << 5
+    Cancelled = 1 << 5,
+    /// <summary>The buyer opened a dispute (chargeback) with their bank.</summary>
+    Disputed = 1 << 6
 }
 
 public static class TransactionStatusExtensions

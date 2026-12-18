@@ -1,10 +1,14 @@
+using ECommerceOS.Shared.Contracts.Messaging;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using OpenTelemetry;
+using Microsoft.Extensions.Http.Resilience;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Trace;
 
@@ -26,10 +30,31 @@ public static class Extensions
 
         builder.Services.AddServiceDiscovery();
 
+        if (builder.Configuration.GetValue("Kafka:CreateTopics", false))
+        {
+            builder.Services.AddHostedService<KafkaTopicInitializer>();
+        }
+
+        builder.AddForwardedHeaders();
+
+        // Backoff settings shared by the outbox publishers and the message consumers.
+        builder.Services.AddOptions<OutboxRetryOptions>().BindConfiguration(OutboxRetryOptions.SectionName);
+        builder.Services.AddOptions<ConsumerRetryOptions>().BindConfiguration(ConsumerRetryOptions.SectionName);
+
         builder.Services.ConfigureHttpClientDefaults(http =>
         {
-            // Turn on resilience by default
-            http.AddStandardResilienceHandler();
+            // Retries with exponential backoff and jitter (3 retries from 2 s, Retry-After honoured),
+            // a circuit breaker and timeouts. Only idempotent methods are retried: a POST that timed out
+            // may already have been processed. Override under "HttpClientResilience".
+            // gRPC and Stripe clients remove this handler and use their own retry policies.
+            var resilience = http.AddStandardResilienceHandler()
+                .Configure(options => options.Retry.DisableForUnsafeHttpMethods());
+
+            var overrides = builder.Configuration.GetSection("HttpClientResilience");
+            if (overrides.Exists())
+            {
+                resilience.Configure(overrides);
+            }
 
             // Turn on service discovery by default
             http.AddServiceDiscovery();
@@ -40,6 +65,32 @@ public static class Extensions
         // {
         //     options.AllowedSchemes = ["https"];
         // });
+
+        return builder;
+    }
+
+    /// <summary>
+    /// Restores the client IP and scheme from X-Forwarded-For / X-Forwarded-Proto. Only the nearest proxy is
+    /// trusted (one hop). By default only loopback proxies are trusted (local development); behind the AWS load
+    /// balancer and gateway, whose addresses change, set <c>ForwardedHeaders:TrustAllProxies=true</c>. That is
+    /// safe only when the network allows no other route to the service. Call <c>app.UseForwardedHeaders()</c>
+    /// first in the pipeline.
+    /// </summary>
+    public static TBuilder AddForwardedHeaders<TBuilder>(this TBuilder builder) where TBuilder : IHostApplicationBuilder
+    {
+        var trustAllProxies = builder.Configuration.GetValue("ForwardedHeaders:TrustAllProxies", false);
+
+        builder.Services.Configure<ForwardedHeadersOptions>(options =>
+        {
+            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+            options.ForwardLimit = 1;
+
+            if (trustAllProxies)
+            {
+                options.KnownIPNetworks.Clear();
+                options.KnownProxies.Clear();
+            }
+        });
 
         return builder;
     }
@@ -57,6 +108,7 @@ public static class Extensions
             .WithMetrics(metrics =>
             {
                 metrics.AddAspNetCoreInstrumentation()
+                    .AddMeter("Microsoft.AspNetCore.RateLimiting")
                     .AddHttpClientInstrumentation()
                     .AddRuntimeInstrumentation();
             })
@@ -111,18 +163,18 @@ public static class Extensions
 
     public static WebApplication MapDefaultEndpoints(this WebApplication app)
     {
-        // Adding health checks endpoints to applications in non-development environments has security implications.
-        // See https://aka.ms/dotnet/aspire/healthchecks for details before enabling these endpoints in non-development environments.
+        // Liveness only reports that the process answers (no dependency details), so it is safe to expose
+        // everywhere; the AWS load balancer and ECS use it as their health check.
+        app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
+        {
+            Predicate = r => r.Tags.Contains("live")
+        });
+
+        // The full readiness report can reveal dependency details, so it stays development-only.
+        // See https://aka.ms/dotnet/aspire/healthchecks before enabling it elsewhere.
         if (app.Environment.IsDevelopment())
         {
-            // All health checks must pass for app to be considered ready to accept traffic after starting
             app.MapHealthChecks(HealthEndpointPath);
-
-            // Only health checks tagged with the "live" tag must pass for app to be considered alive
-            app.MapHealthChecks(AlivenessEndpointPath, new HealthCheckOptions
-            {
-                Predicate = r => r.Tags.Contains("live")
-            });
         }
 
         return app;

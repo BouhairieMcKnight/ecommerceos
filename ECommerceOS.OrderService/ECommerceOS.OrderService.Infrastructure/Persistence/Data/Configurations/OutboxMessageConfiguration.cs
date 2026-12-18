@@ -15,6 +15,7 @@ public class OutboxMessageConfiguration : IEntityTypeConfiguration<OutboxMessage
         builder.Property(x => x.Attempts).HasColumnName("attempts");
         builder.Property(x => x.Error).HasColumnName("error");
         builder.Property(x => x.ProcessedOn).HasColumnName("processed_on");
+        builder.Property(x => x.NextAttemptAt).HasColumnName("next_attempt_at");
         builder.Property(x => x.CreatedAt).HasColumnName("created_at").IsRequired();
     }
 }

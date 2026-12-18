@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Builder;
+using ECommerceOS.Shared.RateLimiting;
 using ECommerceOS.CatalogService.Application.Carts.Commands.CheckoutCart;
 
 namespace ECommerceOS.CatalogService.Presentation.Carts.Checkouts;
@@ -8,7 +10,7 @@ public static class Endpoint
 
     public static RouteHandlerBuilder MapPostCheckoutEndpoint(this RouteGroupBuilder groupBuilder)
     {
-        return groupBuilder.MapPost(Route, HandleAsync);
+        return groupBuilder.MapPost(Route, HandleAsync).RequireRateLimiting(RateLimitPolicies.Payments);
     }
 
     private static async Task<IResult> HandleAsync(

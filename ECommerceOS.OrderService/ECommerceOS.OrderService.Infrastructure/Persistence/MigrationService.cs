@@ -1,7 +1,13 @@
+using ECommerceOS.OrderService.Infrastructure.Persistence.Data.Configurations;
+using ECommerceOS.Shared.Contracts.Messaging;
+using Microsoft.EntityFrameworkCore;
+
 namespace ECommerceOS.OrderService.Infrastructure.Persistence;
 
 internal sealed class MigrationService(
     IServiceProvider serviceProvider,
+    IHostEnvironment environment,
+    IConfiguration configuration,
     ILogger<MigrationService> logger
 ) : IHostedService
 {
@@ -14,31 +20,32 @@ internal sealed class MigrationService(
 
         try
         {
-            context.Database.EnsureDeleted();
+            // Recreating the schema is a local-development convenience only: outside Development
+            // this would wipe production data on every container restart.
+            if (ResetOnStartup)
+            {
+                context.Database.EnsureDeleted();
+            }
+
             context.Database.EnsureCreated();
+            // EnsureCreated leaves existing tables alone, so add columns introduced since the table was created.
+            var nextAttemptColumn = context.Model.FindEntityType(typeof(OutboxMessage))!
+                .FindProperty(nameof(OutboxMessage.NextAttemptAt))!.GetColumnType();
+            await context.Database.ExecuteSqlRawAsync(OutboxRetryPolicy.EnsureColumnSql(nextAttemptColumn), cancellationToken);
+            await context.Database.ExecuteSqlRawAsync(OrderStateConfiguration.EnsureTableSql, cancellationToken);
         }
         catch (Exception ex)
         {
             logger.LogError(ex, "error occured during migration");
         }
 
-        /*var userResult = User.Create(
-            userName: "Seed Customer",
-            role: Role.Customer,
-            email: "mcknight.bhairie@gmail.com",
-            password: "seed-password",
-            customerId: new UserId(Guid.NewGuid()));
-
-        if (!userResult.IsSuccess || userResult.Value is null)
-        {
-            throw new InvalidOperationException("Failed to create auth seed user.");
-        }
-
-        await context.Users.AddAsync(userResult.Value, cancellationToken).ConfigureAwait(false)*/;
         await context.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         logger.LogInformation("Database migrations applied.");
     }
+
+    private bool ResetOnStartup =>
+        environment.IsDevelopment() && configuration.GetValue("Database:ResetOnStartup", true);
 
     public Task StopAsync(CancellationToken cancellationToken)
     {

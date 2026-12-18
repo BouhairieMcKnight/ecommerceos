@@ -8,47 +8,45 @@
 // -----------------------------------------------------------------------------
 
 using System.Collections.Concurrent;
+using Confluent.Kafka;
+using Confluent.Kafka.SyncOverAsync;
 using Dapper;
 using ECommerceOS.Shared.Contracts.Interfaces;
 using ECommerceOS.Shared.Contracts.Messaging;
 using ECommerceOS.Shared.Contracts.Messaging.Catalog;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Npgsql;
 using Quartz;
 
 namespace ECommerceOS.CatalogService.Infrastructure.Background;
 
+/// <summary>
+/// Publishes outbox messages to Kafka. A message that fails waits exponentially longer before its next
+/// attempt (see <see cref="OutboxRetryPolicy"/>) and is left for manual handling after the last attempt.
+/// </summary>
 public class OutBoxPublisher(
     ILogger<OutBoxPublisher> logger,
     NpgsqlDataSource dataSource,
     IProducer<string, CatalogEvent> producer,
-    IAsyncDeserializer<IIntegrationEvent> deserializer)
+    IAsyncDeserializer<IIntegrationEvent> deserializer,
+    IOptions<OutboxRetryOptions> retryOptions)
     : IJob
 {
     private const int BatchSize = 20;
+    private const string Topic = "catalog-event";
     private readonly SerializationContext _context = new();
-    
+    private readonly OutboxRetryPolicy _retryPolicy = new(retryOptions.Value);
+
     public async Task Execute(IJobExecutionContext context)
     {
         await using var connection = await dataSource.OpenConnectionAsync(context.CancellationToken);
         await using var transaction = await connection.BeginTransactionAsync(context.CancellationToken);
-        
+
         var messages = (await connection.QueryAsync<OutboxMessage>(
-                """
-                SELECT
-                    message_id AS MessageId,
-                    type AS Type,
-                    integration_event AS IntegrationEvent,
-                    processed_on AS ProcessedOn,
-                    attempts AS Attempts,
-                    error AS ErrorMessage,
-                    created_at AS CreatedAt
-                FROM outbox_messages
-                WHERE processed_on IS NULL
-                ORDER BY created_at
-                LIMIT @BatchSize
-                FOR UPDATE SKIP LOCKED
-                """,
-                new { BatchSize }, transaction))
+                OutboxRetryPolicy.SelectDueSql,
+                new { Now = DateTime.UtcNow, _retryPolicy.Options.MaxAttempts, BatchSize },
+                transaction))
             .AsList();
 
         if (messages.Count == 0)
@@ -60,9 +58,10 @@ public class OutBoxPublisher(
         var updateQueue = new ConcurrentQueue<OutboxUpdate>();
         var publishTasks = messages.Select(async outbox =>
         {
+            var attempts = (short)(outbox.Attempts + 1);
             try
             {
-                var identityEvent = new CatalogEvent
+                var envelope = new CatalogEvent
                 {
                     MessageId = outbox.MessageId,
                     Type = outbox.Type,
@@ -71,80 +70,54 @@ public class OutBoxPublisher(
                     IntegrationEvent = await deserializer.DeserializeAsync(outbox.IntegrationEvent, false, _context)
                 };
 
-                var message = new Message<string, CatalogEvent>
+                await producer.ProduceAsync(Topic, new Message<string, CatalogEvent>
                 {
-                    Key = "catalog-event",
-                    Value = identityEvent
-                };
-                
-                await producer.ProduceAsync("catalog-event", message, context.CancellationToken);
-                
-                logger.LogInformation($"Outbox published: {outbox.MessageId}");
-                
-                updateQueue.Enqueue(new OutboxUpdate
-                {
-                    Id = outbox.MessageId,
-                    ProcessedOn = DateTime.UtcNow,
-                    Attempts = ++outbox.Attempts
-                });
+                    Key = Topic,
+                    Value = envelope
+                }, context.CancellationToken);
+
+                logger.LogInformation("Outbox message {MessageId} ({Type}) published", outbox.MessageId, outbox.Type);
+
+                updateQueue.Enqueue(new OutboxUpdate(outbox.MessageId, attempts, DateTime.UtcNow, null, null));
             }
             catch (Exception ex)
             {
-                logger.LogError(ex, "Outbox publishing failed");
-                updateQueue.Enqueue(new OutboxUpdate
-                {
-                    Id = outbox.MessageId,
-                    Attempts = ++outbox.Attempts,
-                    Error = ex.Message
-                });
+                updateQueue.Enqueue(Failure(outbox, attempts, ex));
             }
         });
-        
+
         await Task.WhenAll(publishTasks);
 
-        if (updateQueue.IsEmpty)
+        if (!updateQueue.IsEmpty)
         {
-            await transaction.CommitAsync(context.CancellationToken);
-            return;
+            await connection.ExecuteAsync(OutboxRetryPolicy.RecordResultSql, updateQueue.ToList(), transaction);
         }
 
-        var updateSql =
-            """
-            UPDATE outbox_messages
-            SET processed_on = v.processed_on,
-                error = v.error,
-                attempts = v.attempts
-            FROM (VALUES {0})
-            AS v(id, processed_on, error, attempts)
-            WHERE outbox_messages.message_id = v.id::uuid
-            """;
-
-        var updates = updateQueue.ToList();
-        var valuesList = string.Join(",",
-            updates.Select((_, i) => $"(@Id{i}, @ProcessedOn{i}, @Error{i}, @Attempts{i})"));
-
-        var parameters = new DynamicParameters();
-
-        for (var i = 0; i < updates.Count; i++)
-        {
-            parameters.Add($"Id{i}", updates[i].Id.ToString());
-            parameters.Add($"ProcessedOn{i}", updates[i].ProcessedOn);
-            parameters.Add($"Error{i}", updates[i].Error);
-            parameters.Add($"Attempts{i}", updates[i].Attempts);
-        }
-        
-        var formattedSql = string.Format(updateSql, valuesList);
-
-        await connection.ExecuteAsync(formattedSql, parameters, transaction: transaction);
-        await transaction.CommitAsync(context.CancellationToken); 
-        
+        await transaction.CommitAsync(context.CancellationToken);
     }
 
-    private readonly struct OutboxUpdate
+    private OutboxUpdate Failure(OutboxMessage outbox, short attempts, Exception exception)
     {
-        public required Guid Id { get; init; }
-        public required short Attempts { get; init; }
-        public string? Error { get; init; }
-        public DateTime? ProcessedOn { get; init; }
+        if (_retryPolicy.IsExhausted(attempts))
+        {
+            logger.LogError(exception,
+                "Outbox message {MessageId} ({Type}) failed {Attempts} times and will not be retried automatically; " +
+                "reset its attempts to publish it again",
+                outbox.MessageId, outbox.Type, attempts);
+            return new OutboxUpdate(outbox.MessageId, attempts, null, exception.Message, null);
+        }
+
+        var nextAttemptAt = _retryPolicy.NextAttemptAt(DateTime.UtcNow, attempts);
+        logger.LogWarning(exception,
+            "Outbox message {MessageId} ({Type}) failed on attempt {Attempts}; retrying at {NextAttemptAt:O}",
+            outbox.MessageId, outbox.Type, attempts, nextAttemptAt);
+        return new OutboxUpdate(outbox.MessageId, attempts, null, exception.Message, nextAttemptAt);
     }
+
+    private sealed record OutboxUpdate(
+        Guid Id,
+        short Attempts,
+        DateTime? ProcessedOn,
+        string? Error,
+        DateTime? NextAttemptAt);
 }

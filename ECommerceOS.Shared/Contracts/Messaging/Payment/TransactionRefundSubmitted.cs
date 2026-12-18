@@ -70,9 +70,9 @@ public record TransactionRefundSubmitted : IIntegrationEvent, ISpecificRecord
             2 => OrderId?.Value.ToString(),
             3 => Reason,
             4 => TransactionItems,
-            5 => Address.ToString(),
+            5 => Address?.ToString(),
             6 => Version,
-            7 => CreatedAt.ToBinary(),
+            7 => CreatedAt,
             _ => throw new AvroRuntimeException("Bad index " + fieldPos + " in Get()")
         };
     }
@@ -81,17 +81,18 @@ public record TransactionRefundSubmitted : IIntegrationEvent, ISpecificRecord
     {
         switch (fieldPos)
         {
-            case 0: TransactionId = new TransactionId(Guid.Parse((string)fieldValue)); break;
-            case 1: CustomerId = new UserId(Guid.Parse((string)fieldValue)); break;
-            case 2: OrderId = new OrderId(Guid.Parse((string)fieldValue)); break;
+            case 0: TransactionId = new TransactionId(AvroUuid.Read(fieldValue!)); break;
+            case 1: CustomerId = new UserId(AvroUuid.Read(fieldValue!)); break;
+            case 2: OrderId = new OrderId(AvroUuid.Read(fieldValue!)); break;
             case 3: Reason = (string)fieldValue; break;
             case 4: TransactionItems = (List<CheckoutDto>)fieldValue; break;
             case 5: Address = Address.Create((string)fieldValue); break;
             case 6: Version = (int)fieldValue; break;
-            case 7: CreatedAt = DateTime.FromBinary((long)fieldValue); break;
+            case 7: CreatedAt = AvroTimestamp.Read(fieldValue); break;
             default: throw new AvroRuntimeException("Bad index " + fieldPos + " in Put()");
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public Schema Schema => _SCHEMA;
 }

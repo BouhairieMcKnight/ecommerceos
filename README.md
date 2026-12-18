@@ -5,12 +5,14 @@ ECommerceOS is a distributed eCommerce platform built with .NET 10, .NET Aspire,
 ## What is in this repository
 
 - `ECommerceOS.AppHost` provisions local infrastructure, starts the services, and exposes the gateway.
-- `ECommerceOS.AuthService` owns user registration, login, refresh tokens, logout, email verification, and identity events.
 - `ECommerceOS.CatalogService` owns products, categories, carts, checkout handoff, image uploads, and inventory reservation.
 - `ECommerceOS.OrderService` owns order queries plus order-event publication and inventory reservation orchestration.
-- `ECommerceOS.PaymentService` owns payment initialization, transaction sessions, Stripe integration, webhook handling, and payment events.
+- `ECommerceOS.PaymentService` owns payment initialization, transaction sessions, Stripe integration, webhook handling, and payment events. It also runs the marketplace on Stripe Connect: seller onboarding, per-seller payouts minus a platform fee, refunds, and disputes.
 - `ECommerceOS.ServiceDefaults` centralizes health checks, service discovery, HTTP resilience, and OpenTelemetry.
 - `ECommerceOS.Shared` contains shared contracts, DTOs, value objects, auth helpers, and protobuf definitions.
+- `ECommerceOS.OcelotApi` is the API gateway.
+- Amazon Cognito handles sign-up, login, email verification and roles; see [Sign-in and roles](#sign-in-and-roles).
+- `deploy/` holds the AWS deployment: a CDK app (`deploy/cdk`) and the service Dockerfile (`deploy/docker`).
 
 ## Architecture summary
 
@@ -25,17 +27,18 @@ The solution follows a consistent service layout:
 
 Local orchestration is handled by Aspire:
 
-- PostgreSQL hosts `identitydb`, `catalogdb`, `orderdb`, and `paymentdb`.
+- PostgreSQL hosts `catalogdb`, `orderdb`, and `paymentdb`.
 - Redis is provisioned for distributed caching and backplane support.
 - Kafka and Schema Registry back integration events.
-- Azure Storage emulator provides blob storage for catalog media.
-- YARP exposes a single gateway endpoint.
+- LocalStack provides S3 for catalog media, the same API the services use against Amazon S3.
+- A Cognito emulator (`jagregory/cognito-local`) stands in for Amazon Cognito.
+- The Ocelot gateway exposes a single endpoint.
 
 ## Service interactions
 
 - `CatalogService` calls `PaymentService` through gRPC checkout contracts in `ECommerceOS.Shared/Contracts/ProtoBuf/Checkout.proto`.
 - `OrderService` calls `CatalogService` through gRPC inventory reservation contracts in `ECommerceOS.Shared/Contracts/ProtoBuf/Reserve.proto`.
-- Services publish and consume Kafka integration events on `catalog-event`, `payment-event`, `order-event`, and `identity-event`.
+- Services publish and consume Kafka integration events on `catalog-event`, `payment-event`, and `order-event`.
 - Quartz-driven background jobs are used for outbox publishing in multiple services.
 
 ## Result and outbox patterns
@@ -67,7 +70,6 @@ flowchart LR
 
 Examples in the codebase:
 
-- `AuthService` login chains user lookup, password verification, token generation, refresh-token attachment, and persistence in `LoginCommandHandler`.
 - `CatalogService` category commands chain aggregate creation or mutation with repository writes.
 - `OrderService` confirm and cancel commands chain aggregate loading, domain transitions, and updates, then let the outbox pick up any emitted domain events.
 
@@ -79,14 +81,15 @@ That gives the handlers a consistent shape:
 
 ### Outbox flow
 
-The outbox pattern is implemented in `AuthService`, `CatalogService`, `OrderService`, and `PaymentService`.
+The outbox pattern is implemented in `CatalogService`, `OrderService`, and `PaymentService`.
 
 Each service follows the same structure:
 
 - Aggregates inherit from `AggregateRoot<TId>` and collect `DomainEvents`.
 - A save-changes interceptor reads those domain events before EF Core commits.
 - The interceptor maps selected domain events into integration events and stores them in `outbox_messages`.
-- A Quartz job named `OutBoxPublisher` runs every 10 seconds, reads unprocessed rows with `FOR UPDATE SKIP LOCKED`, publishes them to Kafka, and updates `processed_on`, `attempts`, and `error`.
+- A Quartz job named `OutBoxPublisher` runs every 10 seconds, reads due rows with `FOR UPDATE SKIP LOCKED`, publishes them to Kafka, and updates `processed_on`, `attempts`, `error` and `next_attempt_at`.
+- A failed publish is retried with exponential backoff: 5 s doubling to a 15 min cap, with jitter, for up to 30 attempts (about 6 h). It is configured under `Outbox:Retry`; see the [service defaults guide](ECommerceOS.ServiceDefaults/README.md#backoff-and-retries).
 
 ```mermaid
 sequenceDiagram
@@ -139,6 +142,31 @@ One concrete example is the order flow:
 
 This separation keeps business logic synchronous and explicit, while messaging remains durable and retryable.
 
+## Sign-in and roles
+
+Apps sign users up and in by calling Amazon Cognito directly, then send the **access token** to the gateway as `Authorization: Bearer …`. ID tokens are rejected. The gateway and every service check the token against the user pool's public keys (`AddCognitoAuthentication` in `ECommerceOS.Shared`).
+
+Roles are Cognito groups. No request can choose one:
+
+| Role | How a user gets it |
+|------|--------------------|
+| Customer | Everyone with a confirmed account |
+| `Seller` | `POST /api/payment/seller/onboard`. The role is in the token after the next refresh, and is needed to create products. |
+| `Admin` | Staff add the user to the `Admin` group in AWS |
+
+Locally, the emulator has a pool `local_ecommerceos` with the app client `ecommerceos-local`. It sends no email; the confirmation code is in the log of the `cognito` container:
+
+```bash
+cognito() { curl -s http://localhost:9229 -H 'Content-Type: application/x-amz-json-1.1' \
+  -H "X-Amz-Target: AWSCognitoIdentityProviderService.$1" -d "$2"; }
+
+cognito SignUp '{"ClientId":"ecommerceos-local","Username":"ann@example.com","Password":"Passw0rd!","UserAttributes":[{"Name":"email","Value":"ann@example.com"}]}'
+cognito ConfirmSignUp '{"ClientId":"ecommerceos-local","Username":"ann@example.com","ConfirmationCode":"<code>"}'
+cognito InitiateAuth '{"ClientId":"ecommerceos-local","AuthFlow":"USER_PASSWORD_AUTH","AuthParameters":{"USERNAME":"ann@example.com","PASSWORD":"Passw0rd!"}}'
+```
+
+The emulator does not check password rules, and its users are lost when it stops.
+
 ## Local development
 
 ### Prerequisites
@@ -146,7 +174,7 @@ This separation keeps business logic synchronous and explicit, while messaging r
 - .NET 10 SDK
 - Docker Desktop or another container runtime supported by .NET Aspire
 - HTTPS development certificate trusted locally
-- Optional test credentials for Stripe, Google OAuth, and SMTP if you want to exercise those integrations end to end
+- Optional test credentials for Stripe (with Connect enabled) if you want to exercise payments end to end
 
 ### Start the full platform
 
@@ -161,7 +189,8 @@ The AppHost is the recommended entrypoint because it provisions and wires the in
 
 - Gateway: `https://localhost:8001`
 - PgAdmin: `http://localhost:5050`
-- Azurite blob endpoint: `http://localhost:3100`
+- LocalStack (S3): `http://localhost:4566`
+- Cognito emulator: `http://localhost:9229`
 - Aspire dashboard: assigned by the AppHost launch profile at runtime
 
 ### Run a single service
@@ -169,7 +198,6 @@ The AppHost is the recommended entrypoint because it provisions and wires the in
 Each service can be started independently with its `*.WebApi` project, but you must provide the infrastructure it depends on yourself.
 
 ```bash
-dotnet run --project ECommerceOS.AuthService/ECommerceOS.AuthService.WebApi
 dotnet run --project ECommerceOS.CatalogService/ECommerceOS.CatalogService.WebApi
 dotnet run --project ECommerceOS.OrderService/ECommerceOS.OrderService.WebApi
 dotnet run --project ECommerceOS.PaymentService/ECommerceOS.PaymentService.WebApi
@@ -179,25 +207,31 @@ dotnet run --project ECommerceOS.PaymentService/ECommerceOS.PaymentService.WebAp
 
 Development defaults live in each service's `appsettings.Development.json`. The main configuration groups used across the solution are:
 
-- `ConnectionStrings` for PostgreSQL, Kafka, Schema Registry, Redis, and blob storage
-- `JwtOptions` for token issuance and validation
-- `SmtpClientOptions` for outbound email
-- `Authentication:Google` in `AuthService`
-- `StripeWebhookOptions` in `PaymentService`
-- `KeyOptions` in `AuthService` for encryption support
+- `ConnectionStrings` for PostgreSQL, Kafka, Schema Registry, and Redis
+- `Storage:S3` in `CatalogService` for product images
+- `Cognito`: `Authority` (the user pool's issuer URL) and `ClientId` in every service and the gateway; `UserPoolId` and `ServiceUrl` (emulator only) in `PaymentService`
+- `StripeWebhookOptions` and `Marketplace` (platform fee and so on) in `PaymentService`
 
 Prefer user secrets or environment variables for anything sensitive.
+
+## Rate limiting and retries
+
+- **Rate limiting.** The gateway limits every client IP. Each service adds a per-user limit and stricter policies on payment and upload endpoints. Cognito limits sign-up and login attempts itself. Over the limit, clients get `429` with a `Retry-After` header.
+- **Repeated requests.** Endpoints that take an `X-Idempotency-Key` header do the work once per user and key. A repeat gets the first successful answer, a failed request can be sent again with the same key, and a repeat sent while the first is still running gets a 409. Use a new key for a new request: a used key returns its saved answer even if the body is different. Answers are kept for 7 days; a daily job (`IdempotencyCleanupJob`) deletes older ones, and their keys then count as new.
+- **Retries.** Outbound calls retry with exponential backoff and jitter: HTTP clients (idempotent requests only), gRPC between services, the Stripe API (including 429), Kafka consumers, and the outbox publisher.
+
+Limits, exemptions and settings are in the [service defaults guide](ECommerceOS.ServiceDefaults/README.md#rate-limiting).
 
 ## API and gateway notes
 
 - Each service exposes its own HTTP endpoints directly in Development.
 - OpenAPI is enabled in Development for every `*.WebApi` host.
-- Gateway routes are defined in `ECommerceOS.AppHost/AppHost.cs`.
+- Gateway routes are defined in `ECommerceOS.OcelotApi/ocelot.json`.
 - The Stripe webhook route is forwarded through the gateway at `/webhook`.
 
 ## Testing
 
-Run the whole repository test surface:
+Run the checkout tests, which take an order through the catalog, order and payment services together. They need a PostgreSQL server: Docker by default, or your own through `CHECKOUT_TEST_POSTGRES` (a connection string; each test creates and drops its own databases):
 
 ```bash
 dotnet test ECommerceOS.slnx
@@ -206,16 +240,33 @@ dotnet test ECommerceOS.slnx
 Run a single service test surface:
 
 ```bash
-dotnet test ECommerceOS.AuthService/ECommerceOS.AuthService.slnx
 dotnet test ECommerceOS.CatalogService/ECommerceOS.CatalogService.slnx
 dotnet test ECommerceOS.OrderService/ECommerceOS.OrderService.slnx
 dotnet test ECommerceOS.PaymentService/ECommerceOS.PaymentService.slnx
 ```
 
+## Deploying to AWS
+
+`deploy/cdk` deploys the platform to AWS. It uses:
+
+- ECS Fargate for the services;
+- RDS PostgreSQL, MSK (Kafka) and ElastiCache (Redis);
+- an Application Load Balancer for the gateway;
+- Cognito for sign-up and login, sending its email through SES;
+- S3 + CloudFront for images, and Secrets Manager for secrets.
+
+```bash
+cd deploy/cdk
+cdk deploy -c senderEmail=no-reply@your-domain.com
+```
+
+See the [deployment guide](deploy/README.md) for the follow-up steps: Stripe webhooks, secrets and SES.
+
 ## Project guides
 
+- [AWS deployment guide](deploy/README.md)
+
 - [AppHost guide](ECommerceOS.AppHost/README.md)
-- [Auth service guide](ECommerceOS.AuthService/README.md)
 - [Catalog service guide](ECommerceOS.CatalogService/README.md)
 - [Order service guide](ECommerceOS.OrderService/README.md)
 - [Payment service guide](ECommerceOS.PaymentService/README.md)

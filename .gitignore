@@ -62,3 +62,6 @@ nunit-*.xml
 **/.idea
 **/.vs
 **/.aspire
+
+# AWS CDK app definition (needed by `cdk deploy`)
+!deploy/cdk/cdk.json

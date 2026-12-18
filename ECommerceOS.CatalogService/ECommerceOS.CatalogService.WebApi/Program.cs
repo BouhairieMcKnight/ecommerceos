@@ -7,21 +7,16 @@ using ECommerceOS.CatalogService.Presentation.Carts;
 using ECommerceOS.CatalogService.Presentation.GrpcServices;
 using ECommerceOS.CatalogService.Presentation.Product;
 using ECommerceOS.ServiceDefaults;
-using Microsoft.AspNetCore.Authentication.JwtBearer;
+using ECommerceOS.Shared.Auth;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 
 builder.AddServiceDefaults();
+builder.AddServiceRateLimiting();
 builder.Configuration.AddEnvironmentVariables();
 
-builder.Services.AddAuthentication(static options =>
-    {
-        options.DefaultScheme = JwtBearerDefaults.AuthenticationScheme;
-        options.DefaultSignInScheme = JwtBearerDefaults.AuthenticationScheme;
-    })
-    .AddJwtBearer(JwtBearerDefaults.AuthenticationScheme);
-builder.Services.AddAuthorization();
+builder.AddCognitoAuthentication();
 builder.Services.AddProblemDetails();
 builder.Services.AddExceptionHandler<GlobalExceptionHandler>();
 
@@ -32,6 +27,9 @@ builder.Services.AddGrpc();
 
 var app = builder.Build();
 
+// First: the client IP must be known before rate limiting and logging use it.
+app.UseForwardedHeaders();
+
 if (app.Environment.IsDevelopment())
 {
     app.MapOpenApi();
@@ -39,6 +37,7 @@ if (app.Environment.IsDevelopment())
 
 app.UseExceptionHandler();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 app.UseSession();
 app.UseHttpsRedirection();

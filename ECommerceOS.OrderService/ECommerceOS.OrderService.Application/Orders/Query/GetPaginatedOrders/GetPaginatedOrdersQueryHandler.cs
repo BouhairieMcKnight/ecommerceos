@@ -1,5 +1,4 @@
 using System.Linq.Expressions;
-using Mapster;
 
 namespace ECommerceOS.OrderService.Application.Orders.Query.GetPaginatedOrders;
 
@@ -24,7 +23,8 @@ public class GetPaginatedOrdersQueryHandler(
         var result = await queryable.BindAsync(async query =>
         {
             var res = await query
-                .ProjectToType<GetPaginatedOrdersQueryResponse>()
+                .Select(order => new GetPaginatedOrdersQueryResponse(
+                    order.Id, order.CreatedOn, order.OrderItems.ToList()))
                 .PaginatedListAsync(request.PageNumber, request.PageSize, cancellationToken);
             
             return Result<PaginatedList<GetPaginatedOrdersQueryResponse>>.Success(res);

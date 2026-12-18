@@ -34,5 +34,10 @@ public class StripeTransactionMetadataConfiguration : IEntityTypeConfiguration<S
         builder.Property(static t => t.StripeCustomerId)
             .IsRequired();
 
+        builder.Property(static t => t.PaymentIntentId).HasMaxLength(64);
+        builder.Property(static t => t.ChargeId).HasMaxLength(64);
+        builder.HasIndex(static t => t.PaymentIntentId);
+        builder.HasIndex(static t => t.ChargeId);
+
     }
 }

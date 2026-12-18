@@ -1,7 +1,10 @@
+using System.Text.Json.Serialization;
+
 namespace ECommerceOS.Shared.ValueObjects;
 
 public record Currency
 {
+    [JsonConstructor]
     private Currency()
     {
     }

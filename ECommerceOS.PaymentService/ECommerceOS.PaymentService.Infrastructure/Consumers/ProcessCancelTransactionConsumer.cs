@@ -4,7 +4,9 @@ using MassTransit;
 
 namespace ECommerceOS.PaymentService.Infrastructure.Consumers;
 
-public class ProcessCancelTransactionConsumer(IMediator mediator) : IConsumer<CancelTransaction>
+public class ProcessCancelTransactionConsumer(
+    IMediator mediator,
+    ILogger<ProcessCancelTransactionConsumer> logger) : IConsumer<CancelTransaction>
 {
     public async Task Consume(ConsumeContext<CancelTransaction> context)
     {
@@ -24,14 +26,18 @@ public class ProcessCancelTransactionConsumer(IMediator mediator) : IConsumer<Ca
                 TransactionId = context.Message.TransactionId,
                 Status = result.Value!
             });
+            return;
         }
             
+        // The buyer may still be charged for an order that no longer exists, so this needs a person to look at it.
+        logger.LogError(
+            "Cancelling the payment of transaction {TransactionId} did not complete: {Reason}",
+            context.Message.TransactionId, result.Error!.Description);
+
         await context.Publish<TransactionFailedCancel>(new TransactionFailedCancel
         {
             TransactionId = context.Message.TransactionId,
             Error = result.Error!.Description
         });
-
-        await context.ConsumeCompleted;
     }
 }

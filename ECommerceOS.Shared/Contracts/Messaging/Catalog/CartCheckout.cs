@@ -59,8 +59,8 @@ public record CartCheckedOut : ISpecificRecord, IIntegrationEvent
     {
         return fieldPos switch
         {
-            0 => CartId.Value.ToString(),
-            1 => CustomerId.Value.ToString(),
+            0 => CartId?.Value.ToString(),
+            1 => CustomerId?.Value.ToString(),
             2 => Checkouts,
             3 => Version,
             4 => CreatedAt.ToBinary(),
@@ -72,8 +72,8 @@ public record CartCheckedOut : ISpecificRecord, IIntegrationEvent
     {
         switch (fieldPos)
         {
-            case 0: CartId = new CartId(Guid.Parse((string)fieldValue)); break;
-            case 1: CustomerId = new UserId(Guid.Parse((string)fieldValue)); break;
+            case 0: CartId = new CartId(AvroUuid.Read(fieldValue!)); break;
+            case 1: CustomerId = new UserId(AvroUuid.Read(fieldValue!)); break;
             case 2: Checkouts = (List<CheckoutDto>)fieldValue; break;
             case 3: Version = (int)fieldValue; break;
             case 4: CreatedAt = DateTime.FromBinary((long)fieldValue); break;
@@ -81,5 +81,6 @@ public record CartCheckedOut : ISpecificRecord, IIntegrationEvent
         }
     }
 
+    [System.Text.Json.Serialization.JsonIgnore]
     public Schema Schema => _SCHEMA;
 }

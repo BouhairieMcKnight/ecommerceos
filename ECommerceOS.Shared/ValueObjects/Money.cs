@@ -1,10 +1,14 @@
+using System.Text.Json.Serialization;
+
 namespace ECommerceOS.Shared.ValueObjects;
 
 public sealed record Money
 {
-    private Money(Currency currency, decimal amount)
+    // Parameter names must match the properties: System.Text.Json (HTTP bodies, MassTransit) rebuilds Money through it.
+    [JsonConstructor]
+    private Money(Currency currencyValue, decimal amount)
     {
-        CurrencyValue = currency;
+        CurrencyValue = currencyValue;
         Amount = amount;
     }
 
@@ -46,9 +50,6 @@ public sealed record Money
     
     public static Money operator+(Money a, Money b)
     {
-        var sum = a.Amount + b.Amount;
-        a.Amount = sum;
-        
-        return a;
+        return new Money(a.CurrencyValue, a.Amount + b.Amount);
     }
 }
